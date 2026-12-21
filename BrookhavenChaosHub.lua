@@ -1,4 +1,4 @@
--- BROOKHAVEN CHAOS HUB v2.5
+-- BROOKHAVEN CHAOS HUB v2.6
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -18,9 +18,10 @@ local alive, minimized = true, false
 local selected, highlight = nil, nil
 local following = false
 local orbitAngle = 0
-local orbitVehicleModel = nil
-local vehicleOrbitAngle = 0
-local vehicleOrbitButton
+local vehicleCollisionButton
+local vehicleGhostEnabled = false
+local vehicleGhostModel = nil
+local vehicleCollisionSaved = {}
 local followButton
 local drivingMode = nil -- "goto" or "escort"
 local spectating = false
@@ -81,7 +82,8 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN HUB  •  v2.5", 7, 28, 16)
+local title = label("BROOKHAVEN HUB  •  v2.6", 7, 28, 16)
+title.Active = true
 title.TextColor3 = Color3.fromRGB(195, 135, 255)
 local minimize = Instance.new("TextButton")
 minimize.Size = UDim2.fromOffset(30, 26)
@@ -312,54 +314,60 @@ escortButton = button("MODO ESCOLTA EN VEHÍCULO: OFF", 426, Color3.fromRGB(45, 
     notify("Escoltando detrás de " .. selected.DisplayName)
 end)
 
-local function stopVehicleOrbit(message)
-    orbitVehicleModel = nil
-    if vehicleOrbitButton then
-        vehicleOrbitButton.Text = "VEHÍCULO ORBITAL: OFF"
-        vehicleOrbitButton.BackgroundColor3 = Color3.fromRGB(145, 85, 45)
+local function restoreVehicleCollision()
+    for part, oldValue in pairs(vehicleCollisionSaved) do
+        if part and part.Parent then
+            pcall(function() part.CanCollide = oldValue end)
+        end
     end
-    if message then notify(message) end
+    table.clear(vehicleCollisionSaved)
+    vehicleGhostModel = nil
 end
 
-vehicleOrbitButton = button("VEHÍCULO ORBITAL: OFF", 461, Color3.fromRGB(145, 85, 45), function()
-    if orbitVehicleModel then
-        stopVehicleOrbit("Órbita del vehículo detenida")
-        return
+local function applyVehicleGhost(model)
+    if not model then return false end
+    if vehicleGhostModel ~= model then
+        restoreVehicleCollision()
+        vehicleGhostModel = model
     end
-    if not selected or not selected.Character or not selected.Character:FindFirstChild("HumanoidRootPart") then
-        notify("Selecciona primero al jugador objetivo")
-        return
-    end
-    local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    if not myRoot then notify("Tu personaje no está disponible"); return end
-
-    -- Busca un vehículo REAL y desocupado cercano. No crea clones ni ancla piezas.
-    local chosenModel, bestDistance = nil, math.huge
-    local checked = {}
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj:IsA("VehicleSeat") and obj.Occupant == nil then
-            local model = obj:FindFirstAncestorOfClass("Model")
-            if model and not checked[model] then
-                checked[model] = true
-                local ok, distance = pcall(function()
-                    return (model:GetPivot().Position - myRoot.Position).Magnitude
-                end)
-                if ok and distance < bestDistance and distance < 180 then
-                    chosenModel, bestDistance = model, distance
+    for _, part in ipairs(model:GetDescendants()) do
+        if part:IsA("BasePart") then
+            local lowerName = string.lower(part.Name)
+            local isWheelOrSeat = string.find(lowerName, "wheel", 1, true)
+                or string.find(lowerName, "tire", 1, true)
+                or string.find(lowerName, "tyre", 1, true)
+                or part:IsA("VehicleSeat")
+            if not isWheelOrSeat then
+                if vehicleCollisionSaved[part] == nil then
+                    vehicleCollisionSaved[part] = part.CanCollide
                 end
+                pcall(function() part.CanCollide = false end)
             end
         end
     end
-    if not chosenModel then
-        notify("No encontré un vehículo real vacío a menos de 180 studs")
+    return true
+end
+
+vehicleCollisionButton = button("ATRAVESAR OBSTÁCULOS: OFF", 461, Color3.fromRGB(65, 105, 135), function()
+    if vehicleGhostEnabled then
+        vehicleGhostEnabled = false
+        restoreVehicleCollision()
+        vehicleCollisionButton.Text = "ATRAVESAR OBSTÁCULOS: OFF"
+        vehicleCollisionButton.BackgroundColor3 = Color3.fromRGB(65, 105, 135)
+        notify("Colisiones del vehículo restauradas")
         return
     end
-
-    orbitVehicleModel = chosenModel
-    vehicleOrbitAngle = 0
-    vehicleOrbitButton.Text = "DETENER VEHÍCULO ORBITAL"
-    vehicleOrbitButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
-    notify("Intentando mover el vehículo real alrededor de " .. selected.DisplayName .. ". El servidor puede bloquearlo.")
+    local seat = findMyVehicleSeat()
+    local model = seat and seat:FindFirstAncestorOfClass("Model")
+    if not model then
+        notify("Primero siéntate en tu propio vehículo")
+        return
+    end
+    vehicleGhostEnabled = true
+    applyVehicleGhost(model)
+    vehicleCollisionButton.Text = "ATRAVESAR OBSTÁCULOS: ON"
+    vehicleCollisionButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
+    notify("Modo obstáculo activado; ruedas y asiento conservan colisión")
 end)
 
 local effectsButton = button("REDUCIR EFECTOS: OFF", 495, Color3.fromRGB(45, 105, 80), function()
@@ -415,7 +423,7 @@ conn(minimize.Activated, function()
         if child ~= title and child ~= minimize and child:IsA("GuiObject") then child.Visible = not minimized end
     end
     main.Size = minimized and UDim2.new(0.5, 0, 0, 42) or UDim2.new(0.5, 0, 1, 0)
-    minimize.Text = minimized and "+" or "—"
+    minimize.Text = minimized and "▢" or "—"
 end)
 
 local smooth, elapsed = 1/60, 0
@@ -459,16 +467,17 @@ conn(RunService.RenderStepped, function(dt)
             end
         end
     end
-    if orbitVehicleModel then
-        local targetRoot = selected and selected.Character and selected.Character:FindFirstChild("HumanoidRootPart")
-        if targetRoot and orbitVehicleModel.Parent then
-            vehicleOrbitAngle = (vehicleOrbitAngle + dt * 2.8) % (math.pi * 2)
-            local radius = 13
-            local position = targetRoot.Position + Vector3.new(math.cos(vehicleOrbitAngle) * radius, 2, math.sin(vehicleOrbitAngle) * radius)
-            local facing = CFrame.lookAt(position, targetRoot.Position)
-            pcall(function() orbitVehicleModel:PivotTo(facing) end)
+    if vehicleGhostEnabled then
+        local seat = findMyVehicleSeat()
+        local model = seat and seat:FindFirstAncestorOfClass("Model")
+        if model then
+            applyVehicleGhost(model)
         else
-            stopVehicleOrbit("Vehículo orbital detenido: objetivo o vehículo no disponible")
+            vehicleGhostEnabled = false
+            restoreVehicleCollision()
+            vehicleCollisionButton.Text = "ATRAVESAR OBSTÁCULOS: OFF"
+            vehicleCollisionButton.BackgroundColor3 = Color3.fromRGB(65, 105, 135)
+            notify("Modo obstáculo apagado: ya no estás en un vehículo")
         end
     end
     if following then
@@ -507,7 +516,8 @@ local function cleanup()
     if not alive then return end
     alive = false
     following = false
-    stopVehicleOrbit()
+    vehicleGhostEnabled = false
+    restoreVehicleCollision()
     stopDriving()
     local cam = Workspace.CurrentCamera
     local myHum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
@@ -523,4 +533,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN HUB] v2.5 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN HUB] v2.6 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
