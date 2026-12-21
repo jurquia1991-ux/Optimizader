@@ -1,4 +1,4 @@
--- BROOKHAVEN CHAOS HUB v2.7
+-- BROOKHAVEN CHAOS HUB v2.8
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -20,6 +20,9 @@ local following = false
 local orbitAngle = 0
 local followButton
 local drivingMode = nil -- "goto" or "escort"
+local spinningVehicle = nil
+local spinRemaining = 0
+local spinButton
 local spectating = false
 local savedCameraSubject = nil
 local FOLLOW_OFFSET = CFrame.new(0, 0, 4)
@@ -78,7 +81,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN HUB  •  v2.7", 7, 28, 16)
+local title = label("BROOKHAVEN HUB  •  v2.8", 7, 28, 16)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(195, 135, 255)
 local minimize = Instance.new("TextButton")
@@ -311,6 +314,35 @@ escortButton = button("MODO ESCOLTA EN VEHÍCULO: OFF", 426, Color3.fromRGB(45, 
 end)
 
 
+
+spinButton = button("GIRO 360°: OFF", 461, Color3.fromRGB(150, 85, 45), function()
+    if spinningVehicle then
+        spinningVehicle = nil
+        spinRemaining = 0
+        spinButton.Text = "GIRO 360°: OFF"
+        spinButton.BackgroundColor3 = Color3.fromRGB(150, 85, 45)
+        notify("Giro cancelado")
+        return
+    end
+    local seat = findMyVehicleSeat()
+    local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
+    if not vehicle then
+        notify("Siéntate primero en tu propio vehículo")
+        return
+    end
+    if drivingMode then stopDriving("Conducción detenida para hacer el giro") end
+    following = false
+    if followButton then
+        followButton.Text = "ÓRBITA LOCA: OFF"
+        followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155)
+    end
+    spinningVehicle = vehicle
+    spinRemaining = math.pi * 2
+    spinButton.Text = "CANCELAR GIRO 360°"
+    spinButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
+    notify("¡Giro 360° en curso!")
+end)
+
 local effectsButton = button("REDUCIR EFECTOS: OFF", 495, Color3.fromRGB(45, 105, 80), function()
     effectsOn = not effectsOn
     for _, obj in ipairs(game:GetDescendants()) do
@@ -408,6 +440,28 @@ conn(RunService.RenderStepped, function(dt)
             end
         end
     end
+    if spinningVehicle then
+        if not spinningVehicle.Parent or not findMyVehicleSeat() then
+            spinningVehicle = nil
+            spinRemaining = 0
+            spinButton.Text = "GIRO 360°: OFF"
+            spinButton.BackgroundColor3 = Color3.fromRGB(150, 85, 45)
+            notify("Giro detenido: vehículo no disponible")
+        else
+            local stepAngle = math.min(spinRemaining, math.rad(540) * math.min(dt, 0.05))
+            local pivot = spinningVehicle:GetPivot()
+            pcall(function()
+                spinningVehicle:PivotTo(pivot * CFrame.Angles(0, stepAngle, 0))
+            end)
+            spinRemaining -= stepAngle
+            if spinRemaining <= 0 then
+                spinningVehicle = nil
+                spinButton.Text = "GIRO 360°: OFF"
+                spinButton.BackgroundColor3 = Color3.fromRGB(150, 85, 45)
+                notify("Giro 360° completado")
+            end
+        end
+    end
     if following then
         local targetChar = selected and selected.Character
         local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
@@ -444,6 +498,8 @@ local function cleanup()
     if not alive then return end
     alive = false
     following = false
+    spinningVehicle = nil
+    spinRemaining = 0
     stopDriving()
     local cam = Workspace.CurrentCamera
     local myHum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
@@ -459,4 +515,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN HUB] v2.6 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN HUB] v2.8 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
