@@ -1,393 +1,256 @@
--- OPTIMIZADER v11 | COLOR TURBO + CONTROL PANEL
--- Client-side visual optimization. Roblox does not expose a supported render-scale setter.
-if _G.OPTIMIZADER_STOP then pcall(_G.OPTIMIZADER_STOP) end
+-- BROOKHAVEN CHAOS HUB v1.0
+-- Client-side visual menu and local previews.
+-- Does not unlock paid content or force server-side changes to other players.
 
 local Players = game:GetService("Players")
-local Workspace = game:GetService("Workspace")
-local Lighting = game:GetService("Lighting")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-
+local UIS = game:GetService("UserInputService")
 local player = Players.LocalPlayer
-local alive = true
-local connections = {}
-local saved = setmetatable({}, {__mode = "k"})
-local processed = setmetatable({}, {__mode = "k"})
-local queued = setmetatable({}, {__mode = "k"})
-local queue, head, tail = {}, 1, 0
-local tracked, trackedSet = {}, setmetatable({}, {__mode = "k"})
-local hiddenOriginal = setmetatable({}, {__mode = "k"})
-local screenGui, fpsLabel, panel, statusLabel
-local cullingEnabled = true
-local effectsDisabled = true
+local guiParent = player:WaitForChild("PlayerGui")
+
+local old = guiParent:FindFirstChild("BrookhavenChaosHub")
+if old then old:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "BrookhavenChaosHub"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 10000
+gui.Parent = guiParent
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.fromOffset(370, 430)
+main.Position = UDim2.new(0.5, -185, 0.5, -215)
+main.BackgroundColor3 = Color3.fromRGB(17, 17, 22)
+main.BorderSizePixel = 0
+main.Active = true
+main.Parent = gui
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
+
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(155, 65, 255)
+stroke.Thickness = 1.5
+stroke.Parent = main
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -55, 0, 48)
+title.Position = UDim2.fromOffset(15, 0)
+title.BackgroundTransparency = 1
+title.Text = "BROOKHAVEN CHAOS HUB"
+title.TextColor3 = Color3.fromRGB(220, 175, 255)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 17
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = main
+
+local minimize = Instance.new("TextButton")
+minimize.Size = UDim2.fromOffset(35, 32)
+minimize.Position = UDim2.new(1, -43, 0, 8)
+minimize.Text = "—"
+minimize.TextSize = 20
+minimize.Font = Enum.Font.GothamBold
+minimize.TextColor3 = Color3.new(1,1,1)
+minimize.BackgroundColor3 = Color3.fromRGB(45,45,55)
+minimize.Parent = main
+Instance.new("UICorner", minimize).CornerRadius = UDim.new(0,8)
+
+local tabs = Instance.new("Frame")
+tabs.Size = UDim2.new(1, -20, 0, 38)
+tabs.Position = UDim2.fromOffset(10, 55)
+tabs.BackgroundTransparency = 1
+tabs.Parent = main
+
+local tabLayout = Instance.new("UIListLayout")
+tabLayout.FillDirection = Enum.FillDirection.Horizontal
+tabLayout.Padding = UDim.new(0, 5)
+tabLayout.Parent = tabs
+
+local content = Instance.new("ScrollingFrame")
+content.Size = UDim2.new(1, -20, 1, -105)
+content.Position = UDim2.fromOffset(10, 100)
+content.BackgroundColor3 = Color3.fromRGB(24,24,30)
+content.BorderSizePixel = 0
+content.ScrollBarThickness = 3
+content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+content.CanvasSize = UDim2.new()
+content.Parent = main
+Instance.new("UICorner", content).CornerRadius = UDim.new(0,8)
+
+local layout = Instance.new("UIListLayout")
+layout.Padding = UDim.new(0,7)
+layout.Parent = content
+
+local function clear()
+    for _,v in ipairs(content:GetChildren()) do
+        if v:IsA("GuiObject") then v:Destroy() end
+    end
+end
+
+local noticeToken = 0
+local function notice(message)
+    noticeToken += 1
+    local token = noticeToken
+    local oldNotice = gui:FindFirstChild("Notice")
+    if oldNotice then oldNotice:Destroy() end
+    local box = Instance.new("TextLabel")
+    box.Name = "Notice"
+    box.Size = UDim2.fromOffset(330,42)
+    box.Position = UDim2.new(0.5,-165,1,-65)
+    box.BackgroundColor3 = Color3.fromRGB(35,30,45)
+    box.TextColor3 = Color3.new(1,1,1)
+    box.TextWrapped = true
+    box.Text = message
+    box.Font = Enum.Font.GothamMedium
+    box.TextSize = 12
+    box.Parent = gui
+    Instance.new("UICorner",box).CornerRadius = UDim.new(0,8)
+    task.delay(3,function()
+        if token == noticeToken and box.Parent then box:Destroy() end
+    end)
+end
+
+local function addButton(label, description, callback)
+    local button = Instance.new("TextButton")
+    button.Size = UDim2.new(1,-12,0,62)
+    button.BackgroundColor3 = Color3.fromRGB(39,35,48)
+    button.Text = ""
+    button.AutoButtonColor = true
+    button.Parent = content
+    Instance.new("UICorner",button).CornerRadius = UDim.new(0,8)
+
+    local name = Instance.new("TextLabel")
+    name.Size = UDim2.new(1,-15,0,25)
+    name.Position = UDim2.fromOffset(10,5)
+    name.BackgroundTransparency = 1
+    name.Text = label
+    name.TextColor3 = Color3.fromRGB(210,155,255)
+    name.Font = Enum.Font.GothamBold
+    name.TextSize = 14
+    name.TextXAlignment = Enum.TextXAlignment.Left
+    name.Parent = button
+
+    local desc = Instance.new("TextLabel")
+    desc.Size = UDim2.new(1,-15,0,23)
+    desc.Position = UDim2.fromOffset(10,31)
+    desc.BackgroundTransparency = 1
+    desc.Text = description
+    desc.TextColor3 = Color3.fromRGB(190,190,200)
+    desc.Font = Enum.Font.Gotham
+    desc.TextSize = 11
+    desc.TextXAlignment = Enum.TextXAlignment.Left
+    desc.Parent = button
+
+    button.Activated:Connect(callback)
+end
+
+local function page(name)
+    clear()
+    if name == "CHAOS" then
+        addButton("UFO INVASION","Vista previa de evento extraterrestre",function()
+            notice("UFO INVASION: el evento global requiere soporte del servidor.")
+        end)
+        addButton("CAR TORNADO","Concepto de formación de vehículos",function()
+            notice("CAR TORNADO: los objetos locales no se replican automáticamente.")
+        end)
+        addButton("INFINITE CONVOY","Desfile de vehículos",function()
+            notice("INFINITE CONVOY: usa vehículos y funciones disponibles en el juego.")
+        end)
+        addButton("BLACK HOLE","Efecto de agujero negro",function()
+            notice("BLACK HOLE: vista previa conceptual local.")
+        end)
+    elseif name == "VEHICLES" then
+        addButton("VEHICLE ARMY","Planificar una formación",function()
+            notice("Organiza vehículos que tengas permiso para utilizar.")
+        end)
+        addButton("SKY TAXI","Concepto de transporte aéreo",function()
+            notice("El transporte de pasajeros depende de las mecánicas oficiales.")
+        end)
+        addButton("MONSTER PARADE","Exhibición de vehículos grandes",function()
+            notice("Usa vehículos disponibles en Brookhaven.")
+        end)
+    elseif name == "WORLD" then
+        addButton("METEOR SHOWER","Concepto de evento global",function()
+            notice("Los meteoritos globales necesitan autorización del servidor.")
+        end)
+        addButton("WORLD GLITCH","Efecto de distorsión local",function()
+            notice("WORLD GLITCH: esta versión solo muestra una vista previa.")
+        end)
+        addButton("UNDERWORLD PORTAL","Idea de portal subterráneo",function()
+            notice("El portal global requiere objetos o mecánicas replicadas.")
+        end)
+    elseif name == "PREMIUM" then
+        addButton("PREMIUM CONTENT","Información sobre contenido oficial",function()
+            notice("El contenido Premium se desbloquea mediante los medios oficiales.")
+        end)
+        addButton("OWNED ITEMS","Consulta tus elementos disponibles",function()
+            notice("Consulta tus artículos y permisos en el juego.")
+        end)
+    elseif name == "SETTINGS" then
+        addButton("CLOSE HUB","Cerrar la interfaz",function()
+            gui:Destroy()
+        end)
+        addButton("RESET PANEL","Restaurar tamaño y posición",function()
+            main.Size = UDim2.fromOffset(370,430)
+            main.Position = UDim2.new(0.5,-185,0.5,-215)
+            content.Visible = true
+            tabs.Visible = true
+            minimized = false
+            minimize.Text = "—"
+            notice("Panel restaurado.")
+        end)
+    end
+end
+
+local tabNames = {"CHAOS","VEHICLES","WORLD","PREMIUM","SETTINGS"}
+for _,tabName in ipairs(tabNames) do
+    local tab = Instance.new("TextButton")
+    tab.Size = UDim2.fromOffset(65,32)
+    tab.BackgroundColor3 = Color3.fromRGB(48,38,60)
+    tab.Text = tabName
+    tab.TextColor3 = Color3.new(1,1,1)
+    tab.TextSize = 9
+    tab.Font = Enum.Font.GothamBold
+    tab.Parent = tabs
+    Instance.new("UICorner",tab).CornerRadius = UDim.new(0,6)
+    tab.Activated:Connect(function()
+        page(tabName)
+    end)
+end
+
 local minimized = false
-local DISTANCE = 175
-local BATCH_SIZE = 180
-local CULL_INTERVAL = 2.5
-
-local function connect(signal, fn)
-    local c = signal:Connect(fn)
-    connections[#connections + 1] = c
-    return c
-end
-
-local function save(obj, prop)
-    if not saved[obj] then saved[obj] = {} end
-    if saved[obj][prop] == nil then
-        local ok, value = pcall(function() return obj[prop] end)
-        if ok then saved[obj][prop] = value end
-    end
-end
-
-local function setProp(obj, prop, value)
-    save(obj, prop)
-    pcall(function() obj[prop] = value end)
-end
-
-local function isProtected(obj)
-    local node = obj
-    while node and node ~= Workspace do
-        if node:IsA("Model") and (node:FindFirstChildOfClass("Humanoid")
-            or node:FindFirstChildOfClass("VehicleSeat")
-            or node:FindFirstChildOfClass("Seat")) then return true end
-        if node:IsA("Tool") then return true end
-        node = node.Parent
-    end
-    return false
-end
-
-local function track(part)
-    if part.Anchored and not part.CanCollide and not isProtected(part) and not trackedSet[part] then
-        trackedSet[part] = true
-        tracked[#tracked + 1] = part
-    end
-end
-
-local function optimize(obj)
-    if not alive or not obj or processed[obj] then return end
-    processed[obj] = true
-    if isProtected(obj) then return end
-
-    if obj:IsA("BasePart") then
-        track(obj)
-        setProp(obj, "CastShadow", false)
-        setProp(obj, "Reflectance", 0)
-        if obj:IsA("MeshPart") then
-            setProp(obj, "RenderFidelity", Enum.RenderFidelity.Performance)
-        end
-    elseif effectsDisabled then
-        if obj:IsA("PostEffect") or obj:IsA("ParticleEmitter") or obj:IsA("Trail")
-            or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke")
-            or obj:IsA("Sparkles") or obj:IsA("Highlight") then
-            setProp(obj, "Enabled", false)
-        elseif obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
-            setProp(obj, "Enabled", false)
-            setProp(obj, "Shadows", false)
-        elseif obj:IsA("Clouds") then
-            setProp(obj, "Enabled", false)
-        end
-    end
-end
-
-local function enqueue(obj)
-    if alive and obj and not processed[obj] and not queued[obj] then
-        queued[obj] = true
-        tail += 1
-        queue[tail] = obj
-    end
-end
-
-local function restoreHidden(part)
-    local old = hiddenOriginal[part]
-    if old ~= nil then
-        pcall(function() part.LocalTransparencyModifier = old end)
-        hiddenOriginal[part] = nil
-    end
-end
-
-local function setCulling(on)
-    cullingEnabled = on
-    if not on then
-        for part in pairs(hiddenOriginal) do restoreHidden(part) end
-    end
-    if statusLabel then statusLabel.Text = "Ocultación lejana: " .. (on and "ON" or "OFF") end
-end
-
-local function setEffects(on)
-    effectsDisabled = on
-    if on then
-        for _, obj in ipairs(Workspace:GetDescendants()) do
-            if obj:IsA("PostEffect") or obj:IsA("ParticleEmitter") or obj:IsA("Trail")
-                or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke")
-                or obj:IsA("Sparkles") or obj:IsA("Highlight")
-                or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight")
-                or obj:IsA("Clouds") then
-                processed[obj] = nil
-                optimize(obj)
-            end
-        end
-        for _, obj in ipairs(Lighting:GetDescendants()) do
-            processed[obj] = nil
-            optimize(obj)
-        end
-    else
-        for obj, props in pairs(saved) do
-            if obj and obj.Parent then
-                for prop, value in pairs(props) do
-                    if prop == "Enabled" or prop == "Shadows" then
-                        pcall(function() obj[prop] = value end)
-                    end
-                end
-            end
-        end
-    end
-end
-
-pcall(function()
-    local rendering = settings().Rendering
-    rendering.QualityLevel = Enum.QualityLevel.Level01
-    rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
+minimize.Activated:Connect(function()
+    minimized = not minimized
+    content.Visible = not minimized
+    tabs.Visible = not minimized
+    main.Size = minimized and UDim2.fromOffset(370,48) or UDim2.fromOffset(370,430)
+    minimize.Text = minimized and "+" or "—"
 end)
 
-pcall(function()
-    setProp(Lighting, "GlobalShadows", false)
-    setProp(Lighting, "EnvironmentDiffuseScale", 0)
-    setProp(Lighting, "EnvironmentSpecularScale", 0)
-    setProp(Lighting, "ShadowSoftness", 0)
+-- Drag only from the title area to avoid intercepting button taps.
+local dragging = false
+local dragStart, startPos
+title.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = main.Position
+    end
 end)
-
-local terrain = Workspace:FindFirstChildOfClass("Terrain")
-if terrain then
-    setProp(terrain, "Decoration", false)
-    setProp(terrain, "WaterWaveSize", 0)
-    setProp(terrain, "WaterWaveSpeed", 0)
-    setProp(terrain, "WaterReflectance", 0)
-end
-
-for _, obj in ipairs(Workspace:GetDescendants()) do enqueue(obj) end
-for _, obj in ipairs(Lighting:GetDescendants()) do enqueue(obj) end
-connect(Workspace.DescendantAdded, enqueue)
-connect(Lighting.DescendantAdded, enqueue)
-
-task.spawn(function()
-    while alive do
-        local count = 0
-        while head <= tail and count < BATCH_SIZE do
-            local obj = queue[head]
-            queue[head] = nil
-            head += 1
-            if obj then queued[obj] = nil; optimize(obj) end
-            count += 1
-        end
-        if head > tail then
-            queue = {}
-            head, tail = 1, 0
-            task.wait(0.25)
-        else
-            task.wait()
-        end
+UIS.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+    or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        main.Position = UDim2.new(startPos.X.Scale,startPos.X.Offset+delta.X,
+            startPos.Y.Scale,startPos.Y.Offset+delta.Y)
+    end
+end)
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
     end
 end)
 
-task.spawn(function()
-    while alive do
-        task.wait(CULL_INTERVAL)
-        if cullingEnabled then
-            local camera = Workspace.CurrentCamera
-            if camera then
-                local pos = camera.CFrame.Position
-                local keep = {}
-                for i = 1, #tracked do
-                    local part = tracked[i]
-                    if part and part.Parent then
-                        if isProtected(part) or part.CanCollide or not part.Anchored then
-                            restoreHidden(part)
-                            trackedSet[part] = nil
-                        else
-                            local limit = DISTANCE + part.Size.Magnitude * 0.5
-                            local offset = part.Position - pos
-                            if offset:Dot(offset) > limit * limit then
-                                if hiddenOriginal[part] == nil then
-                                    hiddenOriginal[part] = part.LocalTransparencyModifier
-                                end
-                                pcall(function() part.LocalTransparencyModifier = 1 end)
-                            else
-                                restoreHidden(part)
-                            end
-                            keep[#keep + 1] = part
-                        end
-                    else
-                        trackedSet[part] = nil
-                        hiddenOriginal[part] = nil
-                    end
-                    if i % BATCH_SIZE == 0 then task.wait() end
-                end
-                tracked = keep
-            end
-        end
-    end
-end)
-
--- Colorful control panel.
-pcall(function()
-    screenGui = Instance.new("ScreenGui")
-    screenGui.Name = "OptimizaderControlPanel"
-    screenGui.ResetOnSpawn = false
-    screenGui.IgnoreGuiInset = true
-    screenGui.DisplayOrder = 10000
-    screenGui.Parent = player:WaitForChild("PlayerGui")
-
-    panel = Instance.new("Frame")
-    panel.Name = "Main"
-    panel.Size = UDim2.fromOffset(236, 218)
-    panel.Position = UDim2.new(0, 18, 0.5, -109)
-    panel.BackgroundColor3 = Color3.fromRGB(20, 23, 34)
-    panel.BorderSizePixel = 0
-    panel.Parent = screenGui
-    Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 12)
-    local outline = Instance.new("UIStroke", panel)
-    outline.Color = Color3.fromRGB(0, 190, 255)
-    outline.Thickness = 1.5
-
-    local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, -48, 0, 34)
-    title.Position = UDim2.fromOffset(12, 5)
-    title.BackgroundTransparency = 1
-    title.Text = "⚡ OPTIMIZADER v11"
-    title.TextColor3 = Color3.fromRGB(80, 210, 255)
-    title.Font = Enum.Font.GothamBold
-    title.TextSize = 16
-    title.TextXAlignment = Enum.TextXAlignment.Left
-    title.Parent = panel
-
-    local minimize = Instance.new("TextButton")
-    minimize.Size = UDim2.fromOffset(30, 28)
-    minimize.Position = UDim2.new(1, -39, 0, 7)
-    minimize.Text = "—"
-    minimize.TextSize = 18
-    minimize.Font = Enum.Font.GothamBold
-    minimize.TextColor3 = Color3.new(1,1,1)
-    minimize.BackgroundColor3 = Color3.fromRGB(55, 65, 85)
-    minimize.Parent = panel
-    Instance.new("UICorner", minimize).CornerRadius = UDim.new(0, 7)
-
-    fpsLabel = Instance.new("TextLabel")
-    fpsLabel.Size = UDim2.new(1, -24, 0, 32)
-    fpsLabel.Position = UDim2.fromOffset(12, 42)
-    fpsLabel.BackgroundColor3 = Color3.fromRGB(31, 38, 53)
-    fpsLabel.Text = "FPS: --  |  -- ms"
-    fpsLabel.TextColor3 = Color3.fromRGB(100, 255, 160)
-    fpsLabel.Font = Enum.Font.GothamBold
-    fpsLabel.TextSize = 16
-    fpsLabel.Parent = panel
-    Instance.new("UICorner", fpsLabel).CornerRadius = UDim.new(0, 7)
-
-    local function makeButton(text, y, color, callback)
-        local b = Instance.new("TextButton")
-        b.Size = UDim2.new(1, -24, 0, 31)
-        b.Position = UDim2.fromOffset(12, y)
-        b.BackgroundColor3 = color
-        b.TextColor3 = Color3.new(1,1,1)
-        b.Text = text
-        b.Font = Enum.Font.GothamBold
-        b.TextSize = 13
-        b.AutoButtonColor = true
-        b.Parent = panel
-        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
-        connect(b.Activated, callback)
-        return b
-    end
-
-    local cullButton, effectButton
-    cullButton = makeButton("Ocultación lejana: ON", 82, Color3.fromRGB(38, 110, 180), function()
-        setCulling(not cullingEnabled)
-        cullButton.Text = "Ocultación lejana: " .. (cullingEnabled and "ON" or "OFF")
-        cullButton.BackgroundColor3 = cullingEnabled and Color3.fromRGB(38,110,180) or Color3.fromRGB(70,75,90)
-    end)
-    effectButton = makeButton("Efectos reducidos: ON", 119, Color3.fromRGB(105, 65, 175), function()
-        setEffects(not effectsDisabled)
-        effectButton.Text = "Efectos reducidos: " .. (effectsDisabled and "ON" or "OFF")
-        effectButton.BackgroundColor3 = effectsDisabled and Color3.fromRGB(105,65,175) or Color3.fromRGB(70,75,90)
-    end)
-
-    statusLabel = Instance.new("TextLabel")
-    statusLabel.Size = UDim2.new(1, -24, 0, 22)
-    statusLabel.Position = UDim2.fromOffset(12, 156)
-    statusLabel.BackgroundTransparency = 1
-    statusLabel.Text = "Modo color: ACTIVADO"
-    statusLabel.TextColor3 = Color3.fromRGB(255, 205, 95)
-    statusLabel.Font = Enum.Font.Gotham
-    statusLabel.TextSize = 11
-    statusLabel.Parent = panel
-
-    local stopButton = makeButton("DETENER OPTIMIZADER", 181, Color3.fromRGB(190, 55, 65), function()
-        if _G.OPTIMIZADER_STOP then _G.OPTIMIZADER_STOP() end
-    end)
-
-    connect(minimize.Activated, function()
-        minimized = not minimized
-        for _, child in ipairs(panel:GetChildren()) do
-            if child ~= minimize and child ~= title and child:IsA("GuiObject") then
-                child.Visible = not minimized
-            end
-        end
-        panel.Size = minimized and UDim2.fromOffset(236, 42) or UDim2.fromOffset(236, 218)
-        minimize.Text = minimized and "+" or "—"
-    end)
-
-    -- Drag panel with touch or mouse.
-    local dragging, dragStart, startPos
-    connect(panel.InputBegan, function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            dragStart = input.Position
-            startPos = panel.Position
-        end
-    end)
-    connect(UserInputService.InputChanged, function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
-            or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = input.Position - dragStart
-            panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X,
-                startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-        end
-    end)
-    connect(UserInputService.InputEnded, function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
-    end)
-end)
-
-local smoothDt = 1 / 60
-local elapsed = 0
-connect(RunService.RenderStepped, function(dt)
-    if not alive or dt <= 0 then return end
-    smoothDt += (dt - smoothDt) * 0.17
-    elapsed += dt
-    if elapsed >= 0.25 and fpsLabel then
-        fpsLabel.Text = "FPS: " .. math.floor(1 / smoothDt + 0.5)
-            .. "  |  " .. math.floor(smoothDt * 1000 + 0.5) .. " ms"
-        elapsed = 0
-    end
-end)
-
-_G.OPTIMIZADER_STOP = function()
-    if not alive then return end
-    alive = false
-    for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
-    for part in pairs(hiddenOriginal) do restoreHidden(part) end
-    for obj, props in pairs(saved) do
-        if obj and obj.Parent then
-            for prop, value in pairs(props) do
-                pcall(function() obj[prop] = value end)
-            end
-        end
-    end
-    if screenGui then pcall(function() screenGui:Destroy() end) end
-    tracked, queue = {}, {}
-    print("[OPTIMIZADER] Detenido; propiedades restauradas cuando fue posible.")
-end
-
-print("[OPTIMIZADER] v11 COLOR TURBO + PANEL activado")
-print("[OPTIMIZADER] STOP: _G.OPTIMIZADER_STOP()")
+page("CHAOS")
+notice("BROOKHAVEN CHAOS HUB iniciado.")
+print("[BROOKHAVEN CHAOS HUB] v1.0 cargado.")
