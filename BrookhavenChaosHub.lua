@@ -1,4 +1,4 @@
--- BROOKHAVEN CHAOS HUB v2.0
+-- BROOKHAVEN CHAOS HUB v2.1
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -16,6 +16,8 @@ if old then old:Destroy() end
 
 local alive, minimized = true, false
 local selected, highlight = nil, nil
+local following = false
+local FOLLOW_OFFSET = CFrame.new(0, 0, 4)
 local saved = setmetatable({}, {__mode = "k"})
 local effectsOn, cullOn = false, false
 local connections = {}
@@ -71,7 +73,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN HUB  •  v2.0", 7, 28, 16)
+local title = label("BROOKHAVEN HUB  •  v2.1", 7, 28, 16)
 title.TextColor3 = Color3.fromRGB(195, 135, 255)
 local minimize = Instance.new("TextButton")
 minimize.Size = UDim2.fromOffset(30, 26)
@@ -108,8 +110,14 @@ local function clearHighlight()
     if highlight then highlight:Destroy(); highlight = nil end
 end
 
+local function stopFollowing(message)
+    following = false
+    if message then notify(message) end
+end
+
 local function selectPlayer(p)
     if p == LocalPlayer then return end
+    if following then stopFollowing("Seguimiento detenido: cambiaste de objetivo") end
     selected = p
     selectedText.Text = "Objetivo: " .. p.DisplayName .. " (@" .. p.Name .. ")"
     clearHighlight()
@@ -150,7 +158,7 @@ end
 refreshPlayers()
 conn(Players.PlayerAdded, refreshPlayers)
 conn(Players.PlayerRemoving, function(p)
-    if selected == p then selected = nil; selectedText.Text = "Objetivo: salió del servidor"; clearHighlight() end
+    if selected == p then stopFollowing("El objetivo salió del servidor"); selected = nil; selectedText.Text = "Objetivo: salió del servidor"; clearHighlight() end
     refreshPlayers()
 end)
 
@@ -189,7 +197,25 @@ button("IR JUNTO AL OBJETIVO (TU PERSONAJE)", 251, Color3.fromRGB(45, 105, 150),
     notify("Te moviste junto a " .. selected.DisplayName)
 end)
 
-button("SALTO DE ESCAPE", 286, Color3.fromRGB(35, 125, 95), function()
+local followButton
+followButton = button("PEGARME AL JUGADOR: OFF", 286, Color3.fromRGB(115, 70, 155), function()
+    if following then
+        stopFollowing("Seguimiento desactivado")
+        followButton.Text = "PEGARME AL JUGADOR: OFF"
+        followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155)
+        return
+    end
+    if not selected or not selected.Parent then notify("Selecciona primero un jugador"); return end
+    if not selected.Character or not selected.Character:FindFirstChild("HumanoidRootPart") then
+        notify("El objetivo no tiene personaje disponible"); return
+    end
+    following = true
+    followButton.Text = "DESACTIVAR SEGUIMIENTO"
+    followButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
+    notify("Siguiendo a " .. selected.DisplayName)
+end)
+
+button("SALTO DE ESCAPE", 321, Color3.fromRGB(35, 125, 95), function()
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if hum then
@@ -200,9 +226,9 @@ button("SALTO DE ESCAPE", 286, Color3.fromRGB(35, 125, 95), function()
     else notify("Personaje no disponible") end
 end)
 
-local optTitle = label("OPTIMIZACIÓN", 322, 20, 12)
+local optTitle = label("OPTIMIZACIÓN", 357, 20, 12)
 optTitle.TextColor3 = Color3.fromRGB(120, 255, 170)
-local effectsButton = button("REDUCIR EFECTOS: OFF", 346, Color3.fromRGB(45, 105, 80), function()
+local effectsButton = button("REDUCIR EFECTOS: OFF", 381, Color3.fromRGB(45, 105, 80), function()
     effectsOn = not effectsOn
     for _, obj in ipairs(game:GetDescendants()) do
         if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
@@ -218,7 +244,7 @@ local effectsButton = button("REDUCIR EFECTOS: OFF", 346, Color3.fromRGB(45, 105
     notify(effectsOn and "Efectos locales reducidos" or "Efectos restaurados")
 end)
 
-local restoreButton = button("GRÁFICOS MÍNIMOS / RESTAURAR", 381, Color3.fromRGB(80, 80, 95), function()
+local restoreButton = button("GRÁFICOS MÍNIMOS", 416, Color3.fromRGB(80, 80, 95), function()
     local ok = pcall(function()
         settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
         settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
@@ -230,8 +256,7 @@ local restoreButton = button("GRÁFICOS MÍNIMOS / RESTAURAR", 381, Color3.fromR
 end)
 
 -- Panel is slightly taller to fit controls; make it scroll-friendly on small screens.
-main.Size = UDim2.fromOffset(310, 420)
-restoreButton.Position = UDim2.fromOffset(10, 382)
+main.Size = UDim2.fromOffset(310, 455)
 
 -- Drag by the title bar; touch supported.
 local dragging, dragInput, dragStart, startPos
@@ -255,13 +280,31 @@ conn(minimize.Activated, function()
     for _, child in ipairs(main:GetChildren()) do
         if child ~= title and child ~= minimize and child:IsA("GuiObject") then child.Visible = not minimized end
     end
-    main.Size = minimized and UDim2.fromOffset(310, 42) or UDim2.fromOffset(310, 420)
+    main.Size = minimized and UDim2.fromOffset(310, 42) or UDim2.fromOffset(310, 455)
     minimize.Text = minimized and "+" or "—"
 end)
 
 local smooth, elapsed = 1/60, 0
 conn(RunService.RenderStepped, function(dt)
     if not alive or dt <= 0 then return end
+    if following then
+        local targetChar = selected and selected.Character
+        local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+        local myChar = LocalPlayer.Character
+        local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+        if targetRoot and myRoot then
+            local destination = targetRoot.CFrame * FOLLOW_OFFSET
+            if (myRoot.Position - destination.Position).Magnitude > 2.5 then
+                pcall(function() myChar:PivotTo(destination) end)
+            end
+        else
+            stopFollowing("Seguimiento pausado: personaje no disponible")
+            if followButton then
+                followButton.Text = "PEGARME AL JUGADOR: OFF"
+                followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155)
+            end
+        end
+    end
     smooth += (dt - smooth) * 0.15
     elapsed += dt
     if elapsed >= 0.3 then
@@ -273,6 +316,7 @@ end)
 local function cleanup()
     if not alive then return end
     alive = false
+    following = false
     for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
     clearHighlight()
     for obj, props in pairs(saved) do
@@ -284,4 +328,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN HUB] v2.0 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN HUB] v2.1 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
