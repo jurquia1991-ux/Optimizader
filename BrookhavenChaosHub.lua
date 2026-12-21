@@ -1,4 +1,4 @@
--- BROOKHAVEN CHAOS HUB v2.2
+-- BROOKHAVEN CHAOS HUB v2.3
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -17,6 +17,7 @@ if old then old:Destroy() end
 local alive, minimized = true, false
 local selected, highlight = nil, nil
 local following = false
+local orbitAngle = 0
 local followButton
 local drivingMode = nil -- "goto" or "escort"
 local spectating = false
@@ -52,8 +53,8 @@ gui.DisplayOrder = 10000
 gui.Parent = PlayerGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.fromOffset(310, 390)
-main.Position = UDim2.new(0.5, -155, 0.5, -195)
+main.Size = UDim2.new(0.5, 0, 0.96, 0)
+main.Position = UDim2.new(0.25, 0, 0.02, 0)
 main.BackgroundColor3 = Color3.fromRGB(18, 19, 24)
 main.BorderSizePixel = 0
 main.Active = true
@@ -77,7 +78,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN HUB  •  v2.1", 7, 28, 16)
+local title = label("BROOKHAVEN HUB  •  v2.3", 7, 28, 16)
 title.TextColor3 = Color3.fromRGB(195, 135, 255)
 local minimize = Instance.new("TextButton")
 minimize.Size = UDim2.fromOffset(30, 26)
@@ -124,7 +125,7 @@ local function selectPlayer(p)
     if following then
         stopFollowing("Seguimiento detenido: cambiaste de objetivo")
         if followButton then
-            followButton.Text = "PEGARME AL JUGADOR: OFF"
+            followButton.Text = "ÓRBITA LOCA: OFF"
             followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155)
         end
     end
@@ -218,7 +219,7 @@ button("IR JUNTO AL OBJETIVO (TU PERSONAJE)", 251, Color3.fromRGB(45, 105, 150),
     notify("Te moviste junto a " .. selected.DisplayName)
 end)
 
-followButton = button("PEGARME AL JUGADOR: OFF", 286, Color3.fromRGB(115, 70, 155), function()
+followButton = button("ÓRBITA LOCA: OFF", 286, Color3.fromRGB(115, 70, 155), function()
     if following then
         stopFollowing("Seguimiento desactivado")
         followButton.Text = "PEGARME AL JUGADOR: OFF"
@@ -229,8 +230,10 @@ followButton = button("PEGARME AL JUGADOR: OFF", 286, Color3.fromRGB(115, 70, 15
     if not selected.Character or not selected.Character:FindFirstChild("HumanoidRootPart") then
         notify("El objetivo no tiene personaje disponible"); return
     end
+    if drivingMode then stopDriving("Modo de conducción detenido para iniciar órbita") end
     following = true
-    followButton.Text = "DESACTIVAR SEGUIMIENTO"
+    orbitAngle = 0
+    followButton.Text = "DETENER ÓRBITA"
     followButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
     notify("Siguiendo a " .. selected.DisplayName)
 end)
@@ -336,7 +339,7 @@ local restoreButton = button("GRÁFICOS MÍNIMOS", 520, Color3.fromRGB(80, 80, 9
 end)
 
 -- Panel is slightly taller to fit controls; make it scroll-friendly on small screens.
-main.Size = UDim2.fromOffset(310, 560)
+main.Size = UDim2.new(0.5, 0, 0.96, 0)
 
 -- Drag by the title bar; touch supported.
 local dragging, dragInput, dragStart, startPos
@@ -360,7 +363,7 @@ conn(minimize.Activated, function()
     for _, child in ipairs(main:GetChildren()) do
         if child ~= title and child ~= minimize and child:IsA("GuiObject") then child.Visible = not minimized end
     end
-    main.Size = minimized and UDim2.fromOffset(310, 42) or UDim2.fromOffset(310, 560)
+    main.Size = minimized and UDim2.new(0.5, 0, 0, 42) or UDim2.new(0.5, 0, 0.96, 0)
     minimize.Text = minimized and "+" or "—"
 end)
 
@@ -377,21 +380,31 @@ conn(RunService.RenderStepped, function(dt)
         else
             local destination
             if drivingMode == "escort" then
-                destination = (targetRoot.CFrame * CFrame.new(0, 0, 18)).Position
+                destination = (targetRoot.CFrame * CFrame.new(0, 0, 20)).Position
             else
                 destination = targetRoot.Position
             end
             local delta = destination - seat.Position
             local distance = delta.Magnitude
-            if drivingMode == "goto" and distance < 9 then
+            local vehicle = seat:FindFirstAncestorOfClass("Model")
+            if not vehicle then
+                stopDriving("No se pudo identificar tu vehículo")
+                autoDriveButton.Text = "CONDUCIR HACIA OBJETIVO"
+                escortButton.Text = "MODO ESCOLTA EN VEHÍCULO: OFF"
+            elseif drivingMode == "goto" and distance < 10 then
                 stopDriving("Llegaste cerca del objetivo")
                 autoDriveButton.Text = "CONDUCIR HACIA OBJETIVO"
-            elseif distance > 0.1 then
-                local localDirection = seat.CFrame:VectorToObjectSpace(delta.Unit)
-                local steer = math.clamp(localDirection.X * 2.2, -1, 1)
-                local throttle = (math.abs(localDirection.X) > 0.88 and distance > 12) and 0.45 or 1
-                if distance < 14 then throttle = 0.35 end
-                pcall(function() seat.SteerFloat = steer; seat.ThrottleFloat = throttle end)
+            elseif drivingMode == "escort" and distance < 7 then
+                -- Mantiene una distancia de escolta sin seguir avanzando.
+            elseif distance > 0.5 then
+                -- Mueve solo el vehículo donde está sentado el jugador local.
+                -- El servidor puede corregir el movimiento si no hay propiedad de red.
+                local speed = drivingMode == "escort" and 34 or 48
+                local step = math.min(distance, speed * math.min(dt, 0.05))
+                local newPos = vehicle:GetPivot().Position + delta.Unit * step
+                local face = Vector3.new(delta.X, 0, delta.Z)
+                local nextPivot = face.Magnitude > 0.1 and CFrame.lookAt(newPos, newPos + face) or CFrame.new(newPos)
+                pcall(function() vehicle:PivotTo(nextPivot) end)
             end
         end
     end
@@ -401,14 +414,20 @@ conn(RunService.RenderStepped, function(dt)
         local myChar = LocalPlayer.Character
         local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
         if targetRoot and myRoot then
-            local destination = targetRoot.CFrame * FOLLOW_OFFSET
-            if (myRoot.Position - destination.Position).Magnitude > 2.5 then
-                pcall(function() myChar:PivotTo(destination) end)
-            end
+            orbitAngle = (orbitAngle + dt * 7.5) % (math.pi * 2)
+            local seat = findMyVehicleSeat()
+            local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
+            local center = targetRoot.Position
+            local radius = vehicle and 11 or 7
+            local height = vehicle and 2.5 or 1.5
+            local orbitPos = center + Vector3.new(math.cos(orbitAngle) * radius, height, math.sin(orbitAngle) * radius)
+            local mover = vehicle or myChar
+            local face = CFrame.lookAt(orbitPos, center)
+            pcall(function() mover:PivotTo(face) end)
         else
-            stopFollowing("Seguimiento pausado: personaje no disponible")
+            stopFollowing("Órbita pausada: personaje no disponible")
             if followButton then
-                followButton.Text = "PEGARME AL JUGADOR: OFF"
+                followButton.Text = "ÓRBITA LOCA: OFF"
                 followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155)
             end
         end
@@ -440,4 +459,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN HUB] v2.2 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN HUB] v2.3 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
