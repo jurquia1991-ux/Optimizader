@@ -1,33 +1,29 @@
--- OPTIMIZADER v10 | MONOCHROME TURBO + FPS HUD
--- Client-side visual changes only. No true render-resolution control.
--- Non-destructive approach: original properties are saved and restored on STOP.
-
+-- OPTIMIZADER v11 | COLOR TURBO + CONTROL PANEL
+-- Client-side visual optimization. Roblox does not expose a supported render-scale setter.
 if _G.OPTIMIZADER_STOP then pcall(_G.OPTIMIZADER_STOP) end
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
-
-local CONFIG = {
-    DISTANCE = 145,
-    CULL_INTERVAL = 2.5,
-    BATCH_SIZE = 220,
-    HUD_UPDATE = 0.25,
-    FPS_SMOOTHING = 0.16,
-}
+local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local alive = true
 local connections = {}
-local queue, head, tail = {}, 1, 0
-local queued = setmetatable({}, {__mode = "k"})
-local processed = setmetatable({}, {__mode = "k"})
 local saved = setmetatable({}, {__mode = "k"})
+local processed = setmetatable({}, {__mode = "k"})
+local queued = setmetatable({}, {__mode = "k"})
+local queue, head, tail = {}, 1, 0
 local tracked, trackedSet = {}, setmetatable({}, {__mode = "k"})
 local hiddenOriginal = setmetatable({}, {__mode = "k"})
-local screenGui
-local monoEffect
+local screenGui, fpsLabel, panel, statusLabel
+local cullingEnabled = true
+local effectsDisabled = true
+local minimized = false
+local DISTANCE = 175
+local BATCH_SIZE = 180
+local CULL_INTERVAL = 2.5
 
 local function connect(signal, fn)
     local c = signal:Connect(fn)
@@ -35,44 +31,33 @@ local function connect(signal, fn)
     return c
 end
 
-local function save(obj, key)
+local function save(obj, prop)
     if not saved[obj] then saved[obj] = {} end
-    local bucket = saved[obj]
-    if bucket[key] == nil then
-        local ok, value = pcall(function() return obj[key] end)
-        if ok then bucket[key] = value end
+    if saved[obj][prop] == nil then
+        local ok, value = pcall(function() return obj[prop] end)
+        if ok then saved[obj][prop] = value end
     end
 end
 
-local function setSaved(obj, key, value)
-    save(obj, key)
-    pcall(function() obj[key] = value end)
+local function setProp(obj, prop, value)
+    save(obj, prop)
+    pcall(function() obj[prop] = value end)
 end
 
 local function isProtected(obj)
     local node = obj
     while node and node ~= Workspace do
-        if node:IsA("Model") then
-            if node:FindFirstChildOfClass("Humanoid")
-                or node:FindFirstChildOfClass("VehicleSeat")
-                or node:FindFirstChildOfClass("Seat") then
-                return true
-            end
-        end
+        if node:IsA("Model") and (node:FindFirstChildOfClass("Humanoid")
+            or node:FindFirstChildOfClass("VehicleSeat")
+            or node:FindFirstChildOfClass("Seat")) then return true end
         if node:IsA("Tool") then return true end
         node = node.Parent
     end
     return false
 end
 
-local function gray(color)
-    local luminance = 0.299 * color.R + 0.587 * color.G + 0.114 * color.B
-    return Color3.new(luminance, luminance, luminance)
-end
-
 local function track(part)
-    if part.Anchored and not part.CanCollide and not isProtected(part)
-        and not trackedSet[part] then
+    if part.Anchored and not part.CanCollide and not isProtected(part) and not trackedSet[part] then
         trackedSet[part] = true
         tracked[#tracked + 1] = part
     end
@@ -81,47 +66,26 @@ end
 local function optimize(obj)
     if not alive or not obj or processed[obj] then return end
     processed[obj] = true
-
     if isProtected(obj) then return end
 
     if obj:IsA("BasePart") then
         track(obj)
-        setSaved(obj, "CastShadow", false)
-        setSaved(obj, "Reflectance", 0)
-        setSaved(obj, "Color", gray(obj.Color))
-        setSaved(obj, "Material", Enum.Material.Plastic)
-        pcall(function()
-            if obj.MaterialVariant ~= "" then
-                save(obj, "MaterialVariant")
-                obj.MaterialVariant = ""
-            end
-        end)
+        setProp(obj, "CastShadow", false)
+        setProp(obj, "Reflectance", 0)
         if obj:IsA("MeshPart") then
-            setSaved(obj, "RenderFidelity", Enum.RenderFidelity.Performance)
+            setProp(obj, "RenderFidelity", Enum.RenderFidelity.Performance)
         end
-    elseif obj:IsA("PostEffect") then
-        if obj ~= monoEffect then setSaved(obj, "Enabled", false) end
-    elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail")
-        or obj:IsA("Beam") or obj:IsA("Fire")
-        or obj:IsA("Smoke") or obj:IsA("Sparkles") then
-        setSaved(obj, "Enabled", false)
-    elseif obj:IsA("PointLight") or obj:IsA("SpotLight")
-        or obj:IsA("SurfaceLight") then
-        setSaved(obj, "Enabled", false)
-        setSaved(obj, "Shadows", false)
-    elseif obj:IsA("Highlight") then
-        setSaved(obj, "Enabled", false)
-    elseif obj:IsA("Decal") or obj:IsA("Texture") then
-        setSaved(obj, "Transparency", 1)
-    elseif obj:IsA("Atmosphere") then
-        setSaved(obj, "Density", 0)
-        setSaved(obj, "Haze", 0)
-        setSaved(obj, "Glare", 0)
-    elseif obj:IsA("Clouds") then
-        setSaved(obj, "Enabled", false)
-    elseif obj:IsA("Sky") then
-        setSaved(obj, "CelestialBodiesShown", false)
-        setSaved(obj, "StarCount", 0)
+    elseif effectsDisabled then
+        if obj:IsA("PostEffect") or obj:IsA("ParticleEmitter") or obj:IsA("Trail")
+            or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke")
+            or obj:IsA("Sparkles") or obj:IsA("Highlight") then
+            setProp(obj, "Enabled", false)
+        elseif obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+            setProp(obj, "Enabled", false)
+            setProp(obj, "Shadows", false)
+        elseif obj:IsA("Clouds") then
+            setProp(obj, "Enabled", false)
+        end
     end
 end
 
@@ -141,67 +105,84 @@ local function restoreHidden(part)
     end
 end
 
+local function setCulling(on)
+    cullingEnabled = on
+    if not on then
+        for part in pairs(hiddenOriginal) do restoreHidden(part) end
+    end
+    if statusLabel then statusLabel.Text = "Ocultación lejana: " .. (on and "ON" or "OFF") end
+end
+
+local function setEffects(on)
+    effectsDisabled = on
+    if on then
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if obj:IsA("PostEffect") or obj:IsA("ParticleEmitter") or obj:IsA("Trail")
+                or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke")
+                or obj:IsA("Sparkles") or obj:IsA("Highlight")
+                or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight")
+                or obj:IsA("Clouds") then
+                processed[obj] = nil
+                optimize(obj)
+            end
+        end
+        for _, obj in ipairs(Lighting:GetDescendants()) do
+            processed[obj] = nil
+            optimize(obj)
+        end
+    else
+        for obj, props in pairs(saved) do
+            if obj and obj.Parent then
+                for prop, value in pairs(props) do
+                    if prop == "Enabled" or prop == "Shadows" then
+                        pcall(function() obj[prop] = value end)
+                    end
+                end
+            end
+        end
+    end
+end
+
 pcall(function()
-    local render = settings().Rendering
-    render.QualityLevel = Enum.QualityLevel.Level01
-    render.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
+    local rendering = settings().Rendering
+    rendering.QualityLevel = Enum.QualityLevel.Level01
+    rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
 end)
 
 pcall(function()
-    save(Lighting, "GlobalShadows")
-    save(Lighting, "EnvironmentDiffuseScale")
-    save(Lighting, "EnvironmentSpecularScale")
-    save(Lighting, "Brightness")
-    save(Lighting, "FogEnd")
-    save(Lighting, "ShadowSoftness")
-    Lighting.GlobalShadows = false
-    Lighting.EnvironmentDiffuseScale = 0
-    Lighting.EnvironmentSpecularScale = 0
-    Lighting.Brightness = 1
-    Lighting.FogEnd = 1000000
-    Lighting.ShadowSoftness = 0
+    setProp(Lighting, "GlobalShadows", false)
+    setProp(Lighting, "EnvironmentDiffuseScale", 0)
+    setProp(Lighting, "EnvironmentSpecularScale", 0)
+    setProp(Lighting, "ShadowSoftness", 0)
 end)
 
 local terrain = Workspace:FindFirstChildOfClass("Terrain")
 if terrain then
-    setSaved(terrain, "Decoration", false)
-    setSaved(terrain, "WaterWaveSize", 0)
-    setSaved(terrain, "WaterWaveSpeed", 0)
-    setSaved(terrain, "WaterReflectance", 0)
-    setSaved(terrain, "WaterTransparency", 1)
+    setProp(terrain, "Decoration", false)
+    setProp(terrain, "WaterWaveSize", 0)
+    setProp(terrain, "WaterWaveSpeed", 0)
+    setProp(terrain, "WaterReflectance", 0)
 end
 
--- A single monochrome correction removes remaining colored textures/UI-like world surfaces.
-pcall(function()
-    monoEffect = Instance.new("ColorCorrectionEffect")
-    monoEffect.Name = "Optimizader_Monochrome"
-    monoEffect.Saturation = -1
-    monoEffect.Contrast = 0.04
-    monoEffect.Parent = Lighting
-end)
-
-for _, obj in ipairs(Lighting:GetDescendants()) do enqueue(obj) end
 for _, obj in ipairs(Workspace:GetDescendants()) do enqueue(obj) end
+for _, obj in ipairs(Lighting:GetDescendants()) do enqueue(obj) end
 connect(Workspace.DescendantAdded, enqueue)
 connect(Lighting.DescendantAdded, enqueue)
 
 task.spawn(function()
     while alive do
-        local done = 0
-        while head <= tail and done < CONFIG.BATCH_SIZE do
+        local count = 0
+        while head <= tail and count < BATCH_SIZE do
             local obj = queue[head]
             queue[head] = nil
             head += 1
-            if obj then
-                queued[obj] = nil
-                optimize(obj)
-            end
-            done += 1
+            if obj then queued[obj] = nil; optimize(obj) end
+            count += 1
         end
         if head > tail then
             queue = {}
             head, tail = 1, 0
-            task.wait(0.3)
+            task.wait(0.25)
         else
             task.wait()
         end
@@ -210,88 +191,185 @@ end)
 
 task.spawn(function()
     while alive do
-        task.wait(CONFIG.CULL_INTERVAL)
-        local camera = Workspace.CurrentCamera
-        if camera then
-            local cameraPos = camera.CFrame.Position
-            local keep = {}
-            for i = 1, #tracked do
-                local part = tracked[i]
-                if part and part.Parent then
-                    if isProtected(part) or not part.Anchored or part.CanCollide then
-                        restoreHidden(part)
-                        trackedSet[part] = nil
-                    else
-                        local limit = CONFIG.DISTANCE + part.Size.Magnitude * 0.5
-                        local offset = part.Position - cameraPos
-                        if offset:Dot(offset) > limit * limit then
-                            if hiddenOriginal[part] == nil then
-                                hiddenOriginal[part] = part.LocalTransparencyModifier
-                            end
-                            pcall(function() part.LocalTransparencyModifier = 1 end)
-                        else
+        task.wait(CULL_INTERVAL)
+        if cullingEnabled then
+            local camera = Workspace.CurrentCamera
+            if camera then
+                local pos = camera.CFrame.Position
+                local keep = {}
+                for i = 1, #tracked do
+                    local part = tracked[i]
+                    if part and part.Parent then
+                        if isProtected(part) or part.CanCollide or not part.Anchored then
                             restoreHidden(part)
+                            trackedSet[part] = nil
+                        else
+                            local limit = DISTANCE + part.Size.Magnitude * 0.5
+                            local offset = part.Position - pos
+                            if offset:Dot(offset) > limit * limit then
+                                if hiddenOriginal[part] == nil then
+                                    hiddenOriginal[part] = part.LocalTransparencyModifier
+                                end
+                                pcall(function() part.LocalTransparencyModifier = 1 end)
+                            else
+                                restoreHidden(part)
+                            end
+                            keep[#keep + 1] = part
                         end
-                        keep[#keep + 1] = part
+                    else
+                        trackedSet[part] = nil
+                        hiddenOriginal[part] = nil
                     end
-                else
-                    trackedSet[part] = nil
-                    hiddenOriginal[part] = nil
+                    if i % BATCH_SIZE == 0 then task.wait() end
                 end
-                if i % CONFIG.BATCH_SIZE == 0 then task.wait() end
+                tracked = keep
             end
-            tracked = keep
         end
     end
 end)
 
--- FPS + frame-time HUD, updated four times per second.
+-- Colorful control panel.
 pcall(function()
     screenGui = Instance.new("ScreenGui")
-    screenGui.Name = "OptimizaderFPS"
+    screenGui.Name = "OptimizaderControlPanel"
     screenGui.ResetOnSpawn = false
     screenGui.IgnoreGuiInset = true
-    screenGui.DisplayOrder = 999
+    screenGui.DisplayOrder = 10000
     screenGui.Parent = player:WaitForChild("PlayerGui")
 
-    local panel = Instance.new("Frame")
-    panel.Size = UDim2.fromOffset(150, 48)
-    panel.Position = UDim2.new(1, -162, 0, 12)
-    panel.BackgroundColor3 = Color3.fromRGB(12, 12, 12)
-    panel.BackgroundTransparency = 0.08
+    panel = Instance.new("Frame")
+    panel.Name = "Main"
+    panel.Size = UDim2.fromOffset(236, 218)
+    panel.Position = UDim2.new(0, 18, 0.5, -109)
+    panel.BackgroundColor3 = Color3.fromRGB(20, 23, 34)
     panel.BorderSizePixel = 0
     panel.Parent = screenGui
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 8)
-    corner.Parent = panel
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = Color3.fromRGB(185, 185, 185)
-    stroke.Transparency = 0.25
-    stroke.Parent = panel
+    Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 12)
+    local outline = Instance.new("UIStroke", panel)
+    outline.Color = Color3.fromRGB(0, 190, 255)
+    outline.Thickness = 1.5
 
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -8, 1, 0)
-    label.Position = UDim2.fromOffset(4, 0)
-    label.BackgroundTransparency = 1
-    label.Font = Enum.Font.GothamBold
-    label.TextColor3 = Color3.fromRGB(245, 245, 245)
-    label.TextSize = 15
-    label.Text = "FPS: --  |  -- ms"
-    label.Parent = panel
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -48, 0, 34)
+    title.Position = UDim2.fromOffset(12, 5)
+    title.BackgroundTransparency = 1
+    title.Text = "⚡ OPTIMIZADER v11"
+    title.TextColor3 = Color3.fromRGB(80, 210, 255)
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 16
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = panel
 
-    local smooth = 1 / 60
-    local elapsed = 0
-    connect(RunService.RenderStepped, function(dt)
-        if not alive or dt <= 0 then return end
-        smooth += (dt - smooth) * CONFIG.FPS_SMOOTHING
-        elapsed += dt
-        if elapsed >= CONFIG.HUD_UPDATE then
-            local fps = math.floor(1 / smooth + 0.5)
-            local ms = math.floor(smooth * 1000 + 0.5)
-            label.Text = "FPS: " .. fps .. "  |  " .. ms .. " ms"
-            elapsed = 0
+    local minimize = Instance.new("TextButton")
+    minimize.Size = UDim2.fromOffset(30, 28)
+    minimize.Position = UDim2.new(1, -39, 0, 7)
+    minimize.Text = "—"
+    minimize.TextSize = 18
+    minimize.Font = Enum.Font.GothamBold
+    minimize.TextColor3 = Color3.new(1,1,1)
+    minimize.BackgroundColor3 = Color3.fromRGB(55, 65, 85)
+    minimize.Parent = panel
+    Instance.new("UICorner", minimize).CornerRadius = UDim.new(0, 7)
+
+    fpsLabel = Instance.new("TextLabel")
+    fpsLabel.Size = UDim2.new(1, -24, 0, 32)
+    fpsLabel.Position = UDim2.fromOffset(12, 42)
+    fpsLabel.BackgroundColor3 = Color3.fromRGB(31, 38, 53)
+    fpsLabel.Text = "FPS: --  |  -- ms"
+    fpsLabel.TextColor3 = Color3.fromRGB(100, 255, 160)
+    fpsLabel.Font = Enum.Font.GothamBold
+    fpsLabel.TextSize = 16
+    fpsLabel.Parent = panel
+    Instance.new("UICorner", fpsLabel).CornerRadius = UDim.new(0, 7)
+
+    local function makeButton(text, y, color, callback)
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.new(1, -24, 0, 31)
+        b.Position = UDim2.fromOffset(12, y)
+        b.BackgroundColor3 = color
+        b.TextColor3 = Color3.new(1,1,1)
+        b.Text = text
+        b.Font = Enum.Font.GothamBold
+        b.TextSize = 13
+        b.AutoButtonColor = true
+        b.Parent = panel
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
+        connect(b.Activated, callback)
+        return b
+    end
+
+    local cullButton, effectButton
+    cullButton = makeButton("Ocultación lejana: ON", 82, Color3.fromRGB(38, 110, 180), function()
+        setCulling(not cullingEnabled)
+        cullButton.Text = "Ocultación lejana: " .. (cullingEnabled and "ON" or "OFF")
+        cullButton.BackgroundColor3 = cullingEnabled and Color3.fromRGB(38,110,180) or Color3.fromRGB(70,75,90)
+    end)
+    effectButton = makeButton("Efectos reducidos: ON", 119, Color3.fromRGB(105, 65, 175), function()
+        setEffects(not effectsDisabled)
+        effectButton.Text = "Efectos reducidos: " .. (effectsDisabled and "ON" or "OFF")
+        effectButton.BackgroundColor3 = effectsDisabled and Color3.fromRGB(105,65,175) or Color3.fromRGB(70,75,90)
+    end)
+
+    statusLabel = Instance.new("TextLabel")
+    statusLabel.Size = UDim2.new(1, -24, 0, 22)
+    statusLabel.Position = UDim2.fromOffset(12, 156)
+    statusLabel.BackgroundTransparency = 1
+    statusLabel.Text = "Modo color: ACTIVADO"
+    statusLabel.TextColor3 = Color3.fromRGB(255, 205, 95)
+    statusLabel.Font = Enum.Font.Gotham
+    statusLabel.TextSize = 11
+    statusLabel.Parent = panel
+
+    local stopButton = makeButton("DETENER OPTIMIZADER", 181, Color3.fromRGB(190, 55, 65), function()
+        if _G.OPTIMIZADER_STOP then _G.OPTIMIZADER_STOP() end
+    end)
+
+    connect(minimize.Activated, function()
+        minimized = not minimized
+        for _, child in ipairs(panel:GetChildren()) do
+            if child ~= minimize and child ~= title and child:IsA("GuiObject") then
+                child.Visible = not minimized
+            end
+        end
+        panel.Size = minimized and UDim2.fromOffset(236, 42) or UDim2.fromOffset(236, 218)
+        minimize.Text = minimized and "+" or "—"
+    end)
+
+    -- Drag panel with touch or mouse.
+    local dragging, dragStart, startPos
+    connect(panel.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = panel.Position
         end
     end)
+    connect(UserInputService.InputChanged, function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X,
+                startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+    connect(UserInputService.InputEnded, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+    end)
+end)
+
+local smoothDt = 1 / 60
+local elapsed = 0
+connect(RunService.RenderStepped, function(dt)
+    if not alive or dt <= 0 then return end
+    smoothDt += (dt - smoothDt) * 0.17
+    elapsed += dt
+    if elapsed >= 0.25 and fpsLabel then
+        fpsLabel.Text = "FPS: " .. math.floor(1 / smoothDt + 0.5)
+            .. "  |  " .. math.floor(smoothDt * 1000 + 0.5) .. " ms"
+        elapsed = 0
+    end
 end)
 
 _G.OPTIMIZADER_STOP = function()
@@ -301,16 +379,15 @@ _G.OPTIMIZADER_STOP = function()
     for part in pairs(hiddenOriginal) do restoreHidden(part) end
     for obj, props in pairs(saved) do
         if obj and obj.Parent then
-            for key, value in pairs(props) do
-                pcall(function() obj[key] = value end)
+            for prop, value in pairs(props) do
+                pcall(function() obj[prop] = value end)
             end
         end
     end
-    if monoEffect then pcall(function() monoEffect:Destroy() end) end
     if screenGui then pcall(function() screenGui:Destroy() end) end
     tracked, queue = {}, {}
-    print("[OPTIMIZADER] v10 detenido; cambios visuales restaurados.")
+    print("[OPTIMIZADER] Detenido; propiedades restauradas cuando fue posible.")
 end
 
-print("[OPTIMIZADER] v10 MONOCHROME TURBO + FPS/MS HUD activado")
+print("[OPTIMIZADER] v11 COLOR TURBO + PANEL activado")
 print("[OPTIMIZADER] STOP: _G.OPTIMIZADER_STOP()")
