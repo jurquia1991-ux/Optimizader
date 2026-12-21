@@ -1,4 +1,4 @@
--- BROOKHAVEN CHAOS HUB v3.1
+-- BROOKHAVEN CHAOS HUB v3.2
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -113,7 +113,7 @@ content.BorderSizePixel = 0
 content.ScrollBarThickness = 5
 content.ScrollBarImageColor3 = Color3.fromRGB(165, 105, 235)
 content.ScrollingDirection = Enum.ScrollingDirection.Y
-content.CanvasSize = UDim2.fromOffset(0, 1050)
+content.CanvasSize = UDim2.fromOffset(0, 1085)
 content.Active = true
 content.Parent = main
 
@@ -631,6 +631,65 @@ local qualityButton = button("CALIDAD MÍNIMA: OFF", 983, Color3.fromRGB(80, 80,
     notify(lowQualityOn and "Calidad mínima solicitada" or "Calidad gráfica restaurada")
 end)
 
+-- TURBO EXTREMO: modifica las propiedades del VehicleSeat local mientras conduces.
+local turboEnabled = false
+local turboSeat = nil
+local turboOriginals = setmetatable({}, {__mode = "k"})
+local turboButton
+local function restoreTurboSeat(seat)
+    local values = seat and turboOriginals[seat]
+    if values then
+        for property, value in pairs(values) do
+            pcall(function() seat[property] = value end)
+        end
+        turboOriginals[seat] = nil
+    end
+end
+local function applyTurbo(seat)
+    if not seat or not seat.Parent then return false end
+    if not turboOriginals[seat] then
+        local values = {}
+        for _, property in ipairs({"MaxSpeed", "Torque", "TurnSpeed"}) do
+            local ok, value = pcall(function() return seat[property] end)
+            if ok then values[property] = value end
+        end
+        turboOriginals[seat] = values
+    end
+    local ok = pcall(function()
+        seat.MaxSpeed = 300
+        seat.Torque = 100000
+        seat.TurnSpeed = 10
+    end)
+    return ok
+end
+turboButton = button("SUPER VELOCIDAD: OFF", 1018, Color3.fromRGB(155, 95, 35), function()
+    turboEnabled = not turboEnabled
+    if turboEnabled then
+        local seat = findMyVehicleSeat()
+        if not seat then
+            turboEnabled = false
+            notify("Siéntate primero en tu propio vehículo")
+            return
+        end
+        turboSeat = seat
+        if applyTurbo(seat) then
+            turboButton.Text = "SUPER VELOCIDAD: ON"
+            turboButton.BackgroundColor3 = Color3.fromRGB(190, 65, 45)
+            notify("Turbo aplicado al VehicleSeat; el servidor puede limitarlo")
+        else
+            turboEnabled = false
+            turboSeat = nil
+            notify("Este vehículo no permite modificar esas propiedades")
+        end
+    else
+        restoreTurboSeat(turboSeat)
+        turboSeat = nil
+        turboButton.Text = "SUPER VELOCIDAD: OFF"
+        turboButton.BackgroundColor3 = Color3.fromRGB(155, 95, 35)
+        notify("Valores originales del vehículo restaurados")
+    end
+end)
+
 local restoreButton = button("GRÁFICOS MÍNIMOS", 525, Color3.fromRGB(80, 80, 95), function()
     local ok = pcall(function()
         settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
@@ -675,6 +734,24 @@ end)
 local smooth, elapsed = 1/60, 0
 conn(RunService.RenderStepped, function(dt)
     if not alive or dt <= 0 then return end
+    if turboEnabled then
+        local currentSeat = findMyVehicleSeat()
+        if currentSeat ~= turboSeat then
+            restoreTurboSeat(turboSeat)
+            turboSeat = currentSeat
+            if turboSeat then
+                applyTurbo(turboSeat)
+                notify("Turbo aplicado al nuevo vehículo")
+            else
+                turboEnabled = false
+                turboButton.Text = "SUPER VELOCIDAD: OFF"
+                turboButton.BackgroundColor3 = Color3.fromRGB(155, 95, 35)
+                notify("Turbo detenido: ya no estás conduciendo")
+            end
+        else
+            applyTurbo(turboSeat)
+        end
+    end
     if freeCamera then
         local cam = Workspace.CurrentCamera
         if cam then
@@ -802,6 +879,9 @@ local function cleanup()
     if freeCamera then stopFreeCamera() end
     spinningVehicle = nil
     spinRemaining = 0
+    turboEnabled = false
+    restoreTurboSeat(turboSeat)
+    turboSeat = nil
     stopDriving()
     local cam = Workspace.CurrentCamera
     local myHum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
@@ -818,4 +898,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN HUB] v3.1 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN HUB] v3.2 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
