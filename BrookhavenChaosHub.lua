@@ -1,4 +1,4 @@
--- BROOKHAVEN CHAOS HUB v3.2
+-- BROOKHAVEN CHAOS HUB v4.0
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -65,14 +65,17 @@ gui.Parent = PlayerGui
 local main = Instance.new("Frame")
 main.Size = UDim2.new(0.56, 0, 0.78, 0)
 main.Position = UDim2.new(0.22, 0, 0.11, 0)
-main.BackgroundColor3 = Color3.fromRGB(18, 19, 24)
+main.BackgroundColor3 = Color3.fromRGB(13, 15, 22)
 main.BorderSizePixel = 0
 main.Active = true
 main.Parent = gui
 Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
 local border = Instance.new("UIStroke", main)
-border.Color = Color3.fromRGB(155, 75, 255)
-border.Thickness = 1.5
+border.Color = Color3.fromRGB(70, 190, 255)
+border.Thickness = 2
+local mainGradient = Instance.new("UIGradient", main)
+mainGradient.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, Color3.fromRGB(23, 27, 42)), ColorSequenceKeypoint.new(1, Color3.fromRGB(10, 12, 18))})
+mainGradient.Rotation = 35
 
 local content
 
@@ -90,9 +93,9 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN HUB  •  v3.1", 7, 28, 16)
+local title = label("BROOKHAVEN CHAOS  •  v4.0", 7, 28, 16)
 title.Active = true
-title.TextColor3 = Color3.fromRGB(195, 135, 255)
+title.TextColor3 = Color3.fromRGB(105, 210, 255)
 local minimize = Instance.new("TextButton")
 minimize.Size = UDim2.fromOffset(30, 26)
 minimize.Position = UDim2.new(1, -40, 0, 7)
@@ -113,7 +116,7 @@ content.BorderSizePixel = 0
 content.ScrollBarThickness = 5
 content.ScrollBarImageColor3 = Color3.fromRGB(165, 105, 235)
 content.ScrollingDirection = Enum.ScrollingDirection.Y
-content.CanvasSize = UDim2.fromOffset(0, 1085)
+content.CanvasSize = UDim2.fromOffset(0, 1255)
 content.Active = true
 content.Parent = main
 
@@ -122,7 +125,7 @@ fps.TextColor3 = Color3.fromRGB(120, 255, 170)
 local networkStatus = label("PING: -- ms  |  PERSONAJE: --", 62, 22, 11)
 networkStatus.TextColor3 = Color3.fromRGB(150, 210, 255)
 local section = label("JUGADORES / VEHÍCULO", 70, 22, 12)
-section.TextColor3 = Color3.fromRGB(195, 135, 255)
+section.TextColor3 = Color3.fromRGB(105, 210, 255)
 
 local selectedText = label("Objetivo: ninguno", 94, 22, 12)
 selectedText.TextColor3 = Color3.fromRGB(255, 220, 130)
@@ -222,7 +225,17 @@ local function button(text, y, color, callback)
     b.Font = Enum.Font.GothamBold
     b.TextSize = 11
     b.Parent = content
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 9)
+    local outline = Instance.new("UIStroke", b)
+    outline.Color = Color3.fromRGB(105, 135, 175)
+    outline.Transparency = 0.62
+    outline.Thickness = 1
+    local gradient = Instance.new("UIGradient", b)
+    gradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, color:Lerp(Color3.fromRGB(255,255,255), 0.12)),
+        ColorSequenceKeypoint.new(1, color:Lerp(Color3.fromRGB(0,0,0), 0.18))
+    })
+    gradient.Rotation = 90
     conn(b.Activated, callback)
     return b
 end
@@ -690,6 +703,107 @@ turboButton = button("SUPER VELOCIDAD: OFF", 1018, Color3.fromRGB(155, 95, 35), 
     end
 end)
 
+
+-- VUELO SUPERMAN: movimiento local del personaje con controles táctiles/teclado.
+local flightEnabled = false
+local flightRoot, flightHumanoid, flightVelocity, flightGyro
+local flightSavedAutoRotate
+local flightControls = {Forward=false, Back=false, Left=false, Right=false, Up=false, Down=false}
+local flightButton
+local function stopFlight(message)
+    flightEnabled = false
+    if flightVelocity then flightVelocity:Destroy(); flightVelocity = nil end
+    if flightGyro then flightGyro:Destroy(); flightGyro = nil end
+    if flightHumanoid and flightHumanoid.Parent and flightSavedAutoRotate ~= nil then
+        flightHumanoid.AutoRotate = flightSavedAutoRotate
+        pcall(function() flightHumanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+    end
+    flightRoot, flightHumanoid = nil, nil
+    for key in pairs(flightControls) do flightControls[key] = false end
+    if flightButton then
+        flightButton.Text = "VUELO SUPERMAN: OFF"
+        flightButton.BackgroundColor3 = Color3.fromRGB(35, 105, 155)
+    end
+    if message then notify(message) end
+end
+
+flightButton = button("VUELO SUPERMAN: OFF", 1053, Color3.fromRGB(35, 105, 155), function()
+    if flightEnabled then stopFlight("Vuelo desactivado"); return end
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not hum or not root or hum.Health <= 0 then notify("Tu personaje no está disponible"); return end
+    flightEnabled = true
+    flightRoot, flightHumanoid = root, hum
+    flightSavedAutoRotate = hum.AutoRotate
+    hum.AutoRotate = false
+    hum:ChangeState(Enum.HumanoidStateType.Physics)
+    flightVelocity = Instance.new("BodyVelocity")
+    flightVelocity.Name = "ChaosSupermanVelocity"
+    flightVelocity.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+    flightVelocity.P = 35000
+    flightVelocity.Velocity = Vector3.zero
+    flightVelocity.Parent = root
+    flightGyro = Instance.new("BodyGyro")
+    flightGyro.Name = "ChaosSupermanGyro"
+    flightGyro.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
+    flightGyro.P = 25000
+    flightGyro.D = 900
+    flightGyro.CFrame = root.CFrame
+    flightGyro.Parent = root
+    flightButton.Text = "VUELO SUPERMAN: ON"
+    flightButton.BackgroundColor3 = Color3.fromRGB(35, 155, 115)
+    notify("¡Modo Superman activado! Usa los controles de vuelo")
+end)
+
+local function flightMoveButton(text, x, y, key)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0.5, -15, 0, 29)
+    b.Position = UDim2.fromOffset(x, y)
+    b.BackgroundColor3 = Color3.fromRGB(32, 52, 78)
+    b.TextColor3 = Color3.fromRGB(240, 248, 255)
+    b.Text = text
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 11
+    b.Parent = content
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+    local stroke = Instance.new("UIStroke", b)
+    stroke.Color = Color3.fromRGB(85, 175, 235)
+    stroke.Transparency = 0.55
+    flightControls[key] = false
+    conn(b.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            flightControls[key] = true
+        end
+    end)
+    conn(b.InputEnded, function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            flightControls[key] = false
+        end
+    end)
+end
+flightMoveButton("↑ IMPULSO", 10, 1090, "Forward")
+flightMoveButton("↓ FRENAR", 10 + (main.AbsoluteSize.X / 2) - 15, 1090, "Back")
+flightMoveButton("← IZQUIERDA", 10, 1124, "Left")
+flightMoveButton("DERECHA →", 10 + (main.AbsoluteSize.X / 2) - 15, 1124, "Right")
+flightMoveButton("SUBIR", 10, 1158, "Up")
+flightMoveButton("BAJAR", 10 + (main.AbsoluteSize.X / 2) - 15, 1158, "Down")
+
+local flightKeyMap = {
+    [Enum.KeyCode.W]="Forward", [Enum.KeyCode.S]="Back",
+    [Enum.KeyCode.A]="Left", [Enum.KeyCode.D]="Right",
+    [Enum.KeyCode.Space]="Up", [Enum.KeyCode.LeftControl]="Down"
+}
+conn(UIS.InputBegan, function(input, processed)
+    if processed then return end
+    local key = flightKeyMap[input.KeyCode]
+    if key then flightControls[key] = true end
+end)
+conn(UIS.InputEnded, function(input)
+    local key = flightKeyMap[input.KeyCode]
+    if key then flightControls[key] = false end
+end)
+
 local restoreButton = button("GRÁFICOS MÍNIMOS", 525, Color3.fromRGB(80, 80, 95), function()
     local ok = pcall(function()
         settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
@@ -750,6 +864,28 @@ conn(RunService.RenderStepped, function(dt)
             end
         else
             applyTurbo(turboSeat)
+        end
+    end
+    if flightEnabled then
+        if not flightRoot or not flightRoot.Parent or not flightHumanoid or flightHumanoid.Health <= 0
+            or LocalPlayer.Character ~= flightRoot.Parent then
+            stopFlight("Vuelo detenido: personaje no disponible")
+        else
+            local cam = Workspace.CurrentCamera
+            local basis = cam and cam.CFrame or flightRoot.CFrame
+            local move = Vector3.zero
+            if flightControls.Forward then move += basis.LookVector end
+            if flightControls.Back then move -= basis.LookVector end
+            if flightControls.Right then move += basis.RightVector end
+            if flightControls.Left then move -= basis.RightVector end
+            if flightControls.Up then move += Vector3.new(0, 1, 0) end
+            if flightControls.Down then move -= Vector3.new(0, 1, 0) end
+            local speed = 78
+            flightVelocity.Velocity = move.Magnitude > 0 and move.Unit * speed or Vector3.zero
+            if cam then
+                local look = basis.LookVector
+                flightGyro.CFrame = CFrame.lookAt(flightRoot.Position, flightRoot.Position + look)
+            end
         end
     end
     if freeCamera then
@@ -877,6 +1013,7 @@ local function cleanup()
     alive = false
     following = false
     if freeCamera then stopFreeCamera() end
+    if flightEnabled then stopFlight() end
     spinningVehicle = nil
     spinRemaining = 0
     turboEnabled = false
@@ -898,4 +1035,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN HUB] v3.2 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN HUB] v4.0 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
