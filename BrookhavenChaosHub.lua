@@ -495,6 +495,15 @@ local effectsButton = button("OPTIMIZADOR: OFF", 495, Color3.fromRGB(45, 105, 80
             settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
         end)
     else
+        -- Restore each property to its original local value, including effects
+        -- that were already disabled before optimization was enabled.
+        for obj, props in pairs(saved) do
+            if obj and obj.Parent then
+                for prop, value in pairs(props) do
+                    pcall(function() obj[prop] = value end)
+                end
+            end
+        end
         if savedQualityLevel ~= nil then pcall(function() settings().Rendering.QualityLevel = savedQualityLevel end) end
     end
     effectsButton.Text = "OPTIMIZADOR: " .. (effectsOn and "ON" or "OFF")
