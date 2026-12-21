@@ -1,4 +1,4 @@
--- BROOKHAVEN CHAOS HUB v2.8
+-- BROOKHAVEN CHAOS HUB v2.9
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -56,8 +56,8 @@ gui.DisplayOrder = 10000
 gui.Parent = PlayerGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0.5, 0, 1, 0)
-main.Position = UDim2.new(0.25, 0, 0, 0)
+main.Size = UDim2.new(0.56, 0, 0.78, 0)
+main.Position = UDim2.new(0.22, 0, 0.11, 0)
 main.BackgroundColor3 = Color3.fromRGB(18, 19, 24)
 main.BorderSizePixel = 0
 main.Active = true
@@ -66,6 +66,8 @@ Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
 local border = Instance.new("UIStroke", main)
 border.Color = Color3.fromRGB(155, 75, 255)
 border.Thickness = 1.5
+
+local content
 
 local function label(text, y, h, size)
     local x = Instance.new("TextLabel")
@@ -77,11 +79,11 @@ local function label(text, y, h, size)
     x.Font = Enum.Font.GothamBold
     x.TextSize = size or 13
     x.TextXAlignment = Enum.TextXAlignment.Left
-    x.Parent = main
+    x.Parent = (y <= 30 or not content) and main or content
     return x
 end
 
-local title = label("BROOKHAVEN HUB  •  v2.8", 7, 28, 16)
+local title = label("BROOKHAVEN HUB  •  v2.9", 7, 28, 16)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(195, 135, 255)
 local minimize = Instance.new("TextButton")
@@ -94,6 +96,19 @@ minimize.Font = Enum.Font.GothamBold
 minimize.TextSize = 16
 minimize.Parent = main
 Instance.new("UICorner", minimize).CornerRadius = UDim.new(0, 6)
+
+content = Instance.new("ScrollingFrame")
+content.Name = "HubContent"
+content.Position = UDim2.fromOffset(0, 40)
+content.Size = UDim2.new(1, 0, 1, -40)
+content.BackgroundTransparency = 1
+content.BorderSizePixel = 0
+content.ScrollBarThickness = 5
+content.ScrollBarImageColor3 = Color3.fromRGB(165, 105, 235)
+content.ScrollingDirection = Enum.ScrollingDirection.Y
+content.CanvasSize = UDim2.fromOffset(0, 590)
+content.Active = true
+content.Parent = main
 
 local fps = label("FPS: --   |   Ping visual: -- ms", 40, 24, 12)
 fps.TextColor3 = Color3.fromRGB(120, 255, 170)
@@ -110,7 +125,7 @@ list.BackgroundColor3 = Color3.fromRGB(29, 30, 39)
 list.BorderSizePixel = 0
 list.ScrollBarThickness = 4
 list.CanvasSize = UDim2.new()
-list.Parent = main
+list.Parent = content
 Instance.new("UICorner", list).CornerRadius = UDim.new(0, 7)
 local layout = Instance.new("UIListLayout", list)
 layout.Padding = UDim.new(0, 3)
@@ -197,7 +212,7 @@ local function button(text, y, color, callback)
     b.Text = text
     b.Font = Enum.Font.GothamBold
     b.TextSize = 11
-    b.Parent = main
+    b.Parent = content
     Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
     conn(b.Activated, callback)
     return b
@@ -370,8 +385,9 @@ local restoreButton = button("GRÁFICOS MÍNIMOS", 525, Color3.fromRGB(80, 80, 9
     notify(ok and "Calidad mínima solicitada" or "Algunos ajustes gráficos no están disponibles")
 end)
 
--- Panel is slightly taller to fit controls; make it scroll-friendly on small screens.
-main.Size = UDim2.new(0.5, 0, 1, 0)
+-- Compact panel with a native touch-scroll area for all controls.
+main.Size = UDim2.new(0.56, 0, 0.78, 0)
+main.Position = UDim2.new(0.22, 0, 0.11, 0)
 
 -- Drag by the title bar; touch supported.
 local dragging, dragInput, dragStart, startPos
@@ -395,7 +411,7 @@ conn(minimize.Activated, function()
     for _, child in ipairs(main:GetChildren()) do
         if child ~= title and child ~= minimize and child:IsA("GuiObject") then child.Visible = not minimized end
     end
-    main.Size = minimized and UDim2.new(0.5, 0, 0, 42) or UDim2.new(0.5, 0, 1, 0)
+    main.Size = minimized and UDim2.new(0.56, 0, 0, 42) or UDim2.new(0.56, 0, 0.78, 0)
     minimize.Text = minimized and "▢" or "—"
 end)
 
@@ -450,8 +466,11 @@ conn(RunService.RenderStepped, function(dt)
         else
             local stepAngle = math.min(spinRemaining, math.rad(540) * math.min(dt, 0.05))
             local pivot = spinningVehicle:GetPivot()
+            local position = pivot.Position
+            local rotationOnly = pivot - position
+            local worldYaw = CFrame.new(position) * CFrame.Angles(0, stepAngle, 0) * rotationOnly
             pcall(function()
-                spinningVehicle:PivotTo(pivot * CFrame.Angles(0, stepAngle, 0))
+                spinningVehicle:PivotTo(worldYaw)
             end)
             spinRemaining -= stepAngle
             if spinRemaining <= 0 then
