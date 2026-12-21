@@ -515,7 +515,8 @@ end)
 local function makePropertyToggle(text, y, color, getObjects, property, enabledValue, disabledValue)
     local active = false
     local originals = setmetatable({}, {__mode = "k"})
-    local b = button(text .. ": OFF", y, color, function()
+    local b
+    b = button(text .. ": OFF", y, color, function()
         active = not active
         for _, obj in ipairs(getObjects()) do
             if obj and obj.Parent then
