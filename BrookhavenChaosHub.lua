@@ -31,6 +31,7 @@ local freeCameraButtons = {}
 local freeCameraTouch, freeCameraLastTouch
 local savedCameraType, savedCameraFov
 local savedQualityLevel
+local optimizerRestorers = {}
 local FOLLOW_OFFSET = CFrame.new(0, 0, 4)
 local saved = setmetatable({}, {__mode = "k"})
 local effectsOn, cullOn = false, false
@@ -515,6 +516,11 @@ end)
 local function makePropertyToggle(text, y, color, getObjects, property, enabledValue, disabledValue)
     local active = false
     local originals = setmetatable({}, {__mode = "k"})
+    table.insert(optimizerRestorers, function()
+        for obj, value in pairs(originals) do
+            if obj and obj.Parent then pcall(function() obj[property] = value end) end
+        end
+    end)
     local b
     b = button(text .. ": OFF", y, color, function()
         active = not active
@@ -567,6 +573,9 @@ makePropertyToggle("TEXTURAS Y CALCOMANÍAS", 878, Color3.fromRGB(45, 105, 80),
 local terrain = Workspace:FindFirstChildOfClass("Terrain")
 local terrainDecorationOriginal
 local terrainDecorationOn = false
+table.insert(optimizerRestorers, function()
+    if terrain and terrainDecorationOriginal ~= nil then pcall(function() terrain.Decoration = terrainDecorationOriginal end) end
+end)
 local terrainButton = button("DECORACIÓN DEL TERRENO: OFF", 913, Color3.fromRGB(45, 105, 80), function()
     if not terrain then notify("Terreno no disponible"); return end
     terrainDecorationOn = not terrainDecorationOn
@@ -581,6 +590,11 @@ end)
 
 local waterOriginal = {}
 local waterReduced = false
+table.insert(optimizerRestorers, function()
+    if terrain then
+        for prop, value in pairs(waterOriginal) do pcall(function() terrain[prop] = value end) end
+    end
+end)
 local waterButton = button("AGUA SIMPLE: OFF", 948, Color3.fromRGB(45, 105, 80), function()
     if not terrain then notify("Terreno no disponible"); return end
     waterReduced = not waterReduced
@@ -596,13 +610,21 @@ local waterButton = button("AGUA SIMPLE: OFF", 948, Color3.fromRGB(45, 105, 80),
 end)
 
 local qualityOriginal
+local meshDetailOriginal
 local lowQualityOn = false
+table.insert(optimizerRestorers, function()
+    if qualityOriginal ~= nil then pcall(function() settings().Rendering.QualityLevel = qualityOriginal end) end
+    if meshDetailOriginal ~= nil then pcall(function() settings().Rendering.MeshPartDetailLevel = meshDetailOriginal end) end
+end)
 local qualityButton = button("CALIDAD MÍNIMA: OFF", 983, Color3.fromRGB(80, 80, 95), function()
     lowQualityOn = not lowQualityOn
     pcall(function()
-        if qualityOriginal == nil then qualityOriginal = settings().Rendering.QualityLevel end
+        if qualityOriginal == nil then
+            qualityOriginal = settings().Rendering.QualityLevel
+            meshDetailOriginal = settings().Rendering.MeshPartDetailLevel
+        end
         settings().Rendering.QualityLevel = lowQualityOn and Enum.QualityLevel.Level01 or qualityOriginal
-        settings().Rendering.MeshPartDetailLevel = lowQualityOn and Enum.MeshPartDetailLevel.Level01 or Enum.MeshPartDetailLevel.Automatic
+        settings().Rendering.MeshPartDetailLevel = lowQualityOn and Enum.MeshPartDetailLevel.Level01 or meshDetailOriginal
     end)
     qualityButton.Text = "CALIDAD MÍNIMA: " .. (lowQualityOn and "ON" or "OFF")
     qualityButton.BackgroundColor3 = lowQualityOn and Color3.fromRGB(155, 65, 75) or Color3.fromRGB(80, 80, 95)
@@ -786,6 +808,7 @@ local function cleanup()
     if cam and myHum then cam.CameraSubject = myHum end
     for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
     clearHighlight()
+    for _, restore in ipairs(optimizerRestorers) do pcall(restore) end
     for obj, props in pairs(saved) do
         if obj and obj.Parent then
             for prop, value in pairs(props) do pcall(function() obj[prop] = value end) end
