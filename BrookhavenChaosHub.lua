@@ -246,7 +246,8 @@ button("SALTO DE ESCAPE", 321, Color3.fromRGB(35, 125, 95), function()
     else notify("Personaje no disponible") end
 end)
 
-local cameraButton = button("CÁMARA ESPÍA: OFF", 356, Color3.fromRGB(85, 75, 135), function()
+local cameraButton, autoDriveButton, escortButton
+cameraButton = button("CÁMARA ESPÍA: OFF", 356, Color3.fromRGB(85, 75, 135), function()
     if spectating then
         local cam = Workspace.CurrentCamera
         local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
@@ -283,7 +284,7 @@ local function stopDriving(message)
     if message then notify(message) end
 end
 
-local autoDriveButton = button("CONDUCIR HACIA OBJETIVO", 391, Color3.fromRGB(45, 105, 150), function()
+autoDriveButton = button("CONDUCIR HACIA OBJETIVO", 391, Color3.fromRGB(45, 105, 150), function()
     if drivingMode == "goto" then stopDriving("Conducción automática detenida"); autoDriveButton.Text = "CONDUCIR HACIA OBJETIVO"; return end
     if not selected or not selected.Character or not selected.Character:FindFirstChild("HumanoidRootPart") then
         notify("Selecciona un jugador con personaje"); return
@@ -294,7 +295,7 @@ local autoDriveButton = button("CONDUCIR HACIA OBJETIVO", 391, Color3.fromRGB(45
     notify("Conduciendo hacia el objetivo; mantén libre el camino")
 end)
 
-local escortButton = button("MODO ESCOLTA EN VEHÍCULO: OFF", 426, Color3.fromRGB(45, 105, 150), function()
+escortButton = button("MODO ESCOLTA EN VEHÍCULO: OFF", 426, Color3.fromRGB(45, 105, 150), function()
     if drivingMode == "escort" then stopDriving("Modo escolta desactivado"); escortButton.Text = "MODO ESCOLTA EN VEHÍCULO: OFF"; return end
     if not selected or not selected.Character or not selected.Character:FindFirstChild("HumanoidRootPart") then
         notify("Selecciona un jugador con personaje"); return
