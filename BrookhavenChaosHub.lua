@@ -53,8 +53,8 @@ gui.DisplayOrder = 10000
 gui.Parent = PlayerGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0.5, 0, 0.96, 0)
-main.Position = UDim2.new(0.25, 0, 0.02, 0)
+main.Size = UDim2.new(0.5, 0, 1, 0)
+main.Position = UDim2.new(0.25, 0, 0, 0)
 main.BackgroundColor3 = Color3.fromRGB(18, 19, 24)
 main.BorderSizePixel = 0
 main.Active = true
@@ -339,7 +339,7 @@ local restoreButton = button("GRÁFICOS MÍNIMOS", 520, Color3.fromRGB(80, 80, 9
 end)
 
 -- Panel is slightly taller to fit controls; make it scroll-friendly on small screens.
-main.Size = UDim2.new(0.5, 0, 0.96, 0)
+main.Size = UDim2.new(0.5, 0, 1, 0)
 
 -- Drag by the title bar; touch supported.
 local dragging, dragInput, dragStart, startPos
@@ -363,7 +363,7 @@ conn(minimize.Activated, function()
     for _, child in ipairs(main:GetChildren()) do
         if child ~= title and child ~= minimize and child:IsA("GuiObject") then child.Visible = not minimized end
     end
-    main.Size = minimized and UDim2.new(0.5, 0, 0, 42) or UDim2.new(0.5, 0, 0.96, 0)
+    main.Size = minimized and UDim2.new(0.5, 0, 0, 42) or UDim2.new(0.5, 0, 1, 0)
     minimize.Text = minimized and "+" or "—"
 end)
 
