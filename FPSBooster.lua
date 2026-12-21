@@ -1,26 +1,26 @@
--- OPTIMIZADER | ULTRA POTATO v7 - ADAPTIVE TURBO
--- Client-side visual optimization. Does not change actual render resolution,
--- server physics, network replication, or other players' performance.
+-- OPTIMIZADER | ULTRA POTATO v8 - CARTON MONOCHROME
+-- Client-side visual style/performance changes only.
+-- Roblox Luau does not expose a supported global render-resolution scale.
 
--- Stop a previous copy cleanly if the script is executed again.
-if _G.OPTIMIZADER_STOP then
-    pcall(_G.OPTIMIZADER_STOP)
-end
+if _G.OPTIMIZADER_STOP then pcall(_G.OPTIMIZADER_STOP) end
 
 local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
 
 local CONFIG = {
-    START_DISTANCE = 220,
-    MIN_DISTANCE = 110,
-    MAX_DISTANCE = 260,
-    TARGET_FPS = 50,
-    FPS_SAMPLE_SECONDS = 2,
+    RENDER_DISTANCE = 160,
     CULL_INTERVAL = 3.5,
     BATCH_SIZE = 250,
-    HIDE_WATER = false,
-    ADAPTIVE_DISTANCE = true,
+    HIDE_WATER = true,
+
+    -- Cardboard / monochrome look:
+    MONOCHROME = true,
+    CARTON_COLOR = Color3.fromRGB(145, 145, 145),
+    FORCE_PLASTIC = true,
+    REMOVE_SURFACE_TEXTURES = true,
+    DISABLE_ALL_LIGHTS = true,
+    DISABLE_ALL_PARTICLES = true,
 }
 
 local alive = true
@@ -29,27 +29,21 @@ local optimized = setmetatable({}, {__mode = "k"})
 local pendingLookup = setmetatable({}, {__mode = "k"})
 local trackedLookup = setmetatable({}, {__mode = "k"})
 local originalTransparency = setmetatable({}, {__mode = "k"})
-local pending = {}
-local queueHead, queueTail = 1, 0
+local pending, queueHead, queueTail = {}, 1, 0
 local trackedParts = {}
-local renderDistance = CONFIG.START_DISTANCE
-local fpsFrames, fpsElapsed, measuredFPS = 0, 0, 60
 
 local function connect(signal, callback)
-    local connection = signal:Connect(callback)
-    connections[#connections + 1] = connection
-    return connection
+    local c = signal:Connect(callback)
+    connections[#connections + 1] = c
 end
 
-local function isProtected(part)
+local function protectedPart(part)
     local node = part.Parent
     while node and node ~= Workspace do
-        if node:IsA("Model") then
-            if node:FindFirstChildOfClass("Humanoid")
-                or node:FindFirstChildOfClass("VehicleSeat")
-                or node:FindFirstChildOfClass("Seat") then
-                return true
-            end
+        if node:IsA("Model") and (node:FindFirstChildOfClass("Humanoid")
+            or node:FindFirstChildOfClass("VehicleSeat")
+            or node:FindFirstChildOfClass("Seat")) then
+            return true
         end
         if node:IsA("Tool") then return true end
         node = node.Parent
@@ -58,9 +52,8 @@ local function isProtected(part)
 end
 
 local function track(part)
-    -- Only anchored, non-collidable scenery is eligible for distance hiding.
     if part.Anchored and not part.CanCollide and not trackedLookup[part]
-        and not isProtected(part) then
+        and not protectedPart(part) then
         trackedLookup[part] = true
         trackedParts[#trackedParts + 1] = part
     end
@@ -75,6 +68,13 @@ local function optimize(obj)
         pcall(function()
             obj.CastShadow = false
             obj.Reflectance = 0
+            if CONFIG.MONOCHROME and not protectedPart(obj) then
+                obj.Color = CONFIG.CARTON_COLOR
+            end
+            if CONFIG.FORCE_PLASTIC then
+                obj.Material = Enum.Material.Plastic
+                obj.MaterialVariant = ""
+            end
             if obj:IsA("MeshPart") then
                 obj.RenderFidelity = Enum.RenderFidelity.Performance
             end
@@ -84,15 +84,24 @@ local function optimize(obj)
     elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail")
         or obj:IsA("Beam") or obj:IsA("Fire")
         or obj:IsA("Smoke") or obj:IsA("Sparkles") then
-        pcall(function() obj.Enabled = false end)
+        if CONFIG.DISABLE_ALL_PARTICLES then
+            pcall(function() obj.Enabled = false end)
+        end
     elseif obj:IsA("PointLight") or obj:IsA("SpotLight")
         or obj:IsA("SurfaceLight") then
-        pcall(function()
-            obj.Enabled = false
-            obj.Shadows = false
-        end)
+        if CONFIG.DISABLE_ALL_LIGHTS then
+            pcall(function()
+                obj.Enabled = false
+                obj.Shadows = false
+            end)
+        end
     elseif obj:IsA("Highlight") then
         pcall(function() obj.Enabled = false end)
+    elseif obj:IsA("Decal") or obj:IsA("Texture")
+        or obj:IsA("SurfaceAppearance") then
+        if CONFIG.REMOVE_SURFACE_TEXTURES then
+            pcall(function() obj:Destroy() end)
+        end
     elseif obj:IsA("Atmosphere") then
         pcall(function()
             obj.Density = 0
@@ -117,7 +126,7 @@ local function enqueue(obj)
     end
 end
 
-local function restorePart(part)
+local function restore(part)
     local old = originalTransparency[part]
     if old ~= nil then
         pcall(function() part.LocalTransparencyModifier = old end)
@@ -125,7 +134,7 @@ local function restorePart(part)
     end
 end
 
--- Lowest available quality setting. Roblox may ignore this in some clients.
+-- Minimum quality and simple lighting.
 pcall(function()
     local rendering = settings().Rendering
     rendering.QualityLevel = Enum.QualityLevel.Level01
@@ -136,8 +145,11 @@ pcall(function()
     Lighting.GlobalShadows = false
     Lighting.EnvironmentDiffuseScale = 0
     Lighting.EnvironmentSpecularScale = 0
+    Lighting.Brightness = 1
     Lighting.FogEnd = 1000000
     Lighting.ShadowSoftness = 0
+    Lighting.Ambient = Color3.fromRGB(130, 130, 130)
+    Lighting.OutdoorAmbient = Color3.fromRGB(130, 130, 130)
 end)
 
 pcall(function()
@@ -149,7 +161,6 @@ pcall(function()
     if CONFIG.HIDE_WATER then terrain.WaterTransparency = 1 end
 end)
 
--- Build a safe, indexed queue. No table.remove(1) and no # on sparse arrays.
 for _, obj in ipairs(Lighting:GetDescendants()) do enqueue(obj) end
 for _, obj in ipairs(Workspace:GetDescendants()) do enqueue(obj) end
 connect(Workspace.DescendantAdded, enqueue)
@@ -157,8 +168,8 @@ connect(Lighting.DescendantAdded, enqueue)
 
 task.spawn(function()
     while alive do
-        local processed = 0
-        while queueHead <= queueTail and processed < CONFIG.BATCH_SIZE do
+        local count = 0
+        while queueHead <= queueTail and count < CONFIG.BATCH_SIZE do
             local obj = pending[queueHead]
             pending[queueHead] = nil
             queueHead += 1
@@ -166,7 +177,7 @@ task.spawn(function()
                 pendingLookup[obj] = nil
                 optimize(obj)
             end
-            processed += 1
+            count += 1
         end
         if queueHead > queueTail then
             pending = {}
@@ -178,59 +189,39 @@ task.spawn(function()
     end
 end)
 
--- Lightweight FPS sampling; only adjusts scenery distance, never gameplay parts.
-if CONFIG.ADAPTIVE_DISTANCE then
-    connect(RunService.RenderStepped, function(dt)
-        if not alive then return end
-        fpsFrames += 1
-        fpsElapsed += dt
-        if fpsElapsed >= CONFIG.FPS_SAMPLE_SECONDS then
-            measuredFPS = fpsFrames / fpsElapsed
-            fpsFrames, fpsElapsed = 0, 0
-
-            if measuredFPS < CONFIG.TARGET_FPS - 7 then
-                renderDistance = math.max(CONFIG.MIN_DISTANCE, renderDistance - 25)
-            elseif measuredFPS > CONFIG.TARGET_FPS + 10 then
-                renderDistance = math.min(CONFIG.MAX_DISTANCE, renderDistance + 10)
-            end
-        end
-    end)
-end
-
+-- Hide only distant, anchored, non-collidable decorative parts.
 task.spawn(function()
     while alive do
         task.wait(CONFIG.CULL_INTERVAL)
         local camera = Workspace.CurrentCamera
         if camera then
-            local cameraPosition = camera.CFrame.Position
-            local aliveParts = {}
-            local cutoff = renderDistance
-
-            for index, part in ipairs(trackedParts) do
+            local pos = camera.CFrame.Position
+            local remaining = {}
+            for i, part in ipairs(trackedParts) do
                 if part and part.Parent then
-                    if isProtected(part) or not part.Anchored or part.CanCollide then
-                        restorePart(part)
+                    if protectedPart(part) or not part.Anchored or part.CanCollide then
+                        restore(part)
                         trackedLookup[part] = nil
                     else
-                        local delta = part.Position - cameraPosition
-                        local limit = cutoff + part.Size.Magnitude * 0.5
+                        local delta = part.Position - pos
+                        local limit = CONFIG.RENDER_DISTANCE + part.Size.Magnitude * 0.5
                         if delta:Dot(delta) > limit * limit then
                             if originalTransparency[part] == nil then
                                 originalTransparency[part] = part.LocalTransparencyModifier
                             end
                             pcall(function() part.LocalTransparencyModifier = 1 end)
                         else
-                            restorePart(part)
+                            restore(part)
                         end
-                        aliveParts[#aliveParts + 1] = part
+                        remaining[#remaining + 1] = part
                     end
                 else
                     trackedLookup[part] = nil
                     originalTransparency[part] = nil
                 end
-                if index % CONFIG.BATCH_SIZE == 0 then task.wait() end
+                if i % CONFIG.BATCH_SIZE == 0 then task.wait() end
             end
-            trackedParts = aliveParts
+            trackedParts = remaining
         end
     end
 end)
@@ -238,18 +229,13 @@ end)
 _G.OPTIMIZADER_STOP = function()
     if not alive then return end
     alive = false
-    for _, connection in ipairs(connections) do
-        pcall(function() connection:Disconnect() end)
-    end
-    for part in pairs(originalTransparency) do
-        restorePart(part)
-    end
+    for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
+    for part in pairs(originalTransparency) do restore(part) end
     trackedParts = {}
     pending = {}
-    print("[OPTIMIZADER] Detenido; transparencia restaurada.")
+    print("[OPTIMIZADER] Detenido; objetos ocultos restaurados.")
 end
 
-print("[OPTIMIZADER] ULTRA POTATO v7 ADAPTIVE TURBO activado")
-print("[OPTIMIZADER] Distancia adaptativa: " .. CONFIG.MIN_DISTANCE .. "-" .. CONFIG.MAX_DISTANCE .. " studs")
-print("[OPTIMIZADER] FPS estimados: se ajusta gradualmente segun rendimiento")
-print("[OPTIMIZADER] Para detener y restaurar: _G.OPTIMIZADER_STOP()")
+print("[OPTIMIZADER] v8 CARTON MONOCHROME activado")
+print("[OPTIMIZADER] Graficos minimos + estilo monocromatico tipo carton")
+print("[OPTIMIZADER] Detener: _G.OPTIMIZADER_STOP()")
