@@ -1,4 +1,4 @@
--- BROOKHAVEN CHAOS HUB v3.0
+-- BROOKHAVEN CHAOS HUB v3.1
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -89,7 +89,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN HUB  •  v3.0", 7, 28, 16)
+local title = label("BROOKHAVEN HUB  •  v3.1", 7, 28, 16)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(195, 135, 255)
 local minimize = Instance.new("TextButton")
@@ -112,7 +112,7 @@ content.BorderSizePixel = 0
 content.ScrollBarThickness = 5
 content.ScrollBarImageColor3 = Color3.fromRGB(165, 105, 235)
 content.ScrollingDirection = Enum.ScrollingDirection.Y
-content.CanvasSize = UDim2.fromOffset(0, 710)
+content.CanvasSize = UDim2.fromOffset(0, 1050)
 content.Active = true
 content.Parent = main
 
@@ -510,6 +510,104 @@ local effectsButton = button("OPTIMIZADOR: OFF", 495, Color3.fromRGB(45, 105, 80
     notify(effectsOn and "Optimización local activada" or "Efectos restaurados; calidad manual puede variar")
 end)
 
+
+-- OPTIMIZADOR AVANZADO: toggles locales y reversibles.
+local function makePropertyToggle(text, y, color, getObjects, property, enabledValue, disabledValue)
+    local active = false
+    local originals = setmetatable({}, {__mode = "k"})
+    local b = button(text .. ": OFF", y, color, function()
+        active = not active
+        for _, obj in ipairs(getObjects()) do
+            if obj and obj.Parent then
+                if originals[obj] == nil then
+                    local ok, value = pcall(function() return obj[property] end)
+                    if ok then originals[obj] = value end
+                end
+                pcall(function()
+                    obj[property] = active and enabledValue or originals[obj]
+                end)
+            end
+        end
+        b.Text = text .. (active and ": ON" or ": OFF")
+        b.BackgroundColor3 = active and Color3.fromRGB(155, 65, 75) or color
+        notify(text .. (active and " activado" or " restaurado"))
+    end)
+    return b
+end
+
+local function descendantsOf(classNames)
+    local found = {}
+    for _, obj in ipairs(game:GetDescendants()) do
+        for _, className in ipairs(classNames) do
+            if obj:IsA(className) then
+                table.insert(found, obj)
+                break
+            end
+        end
+    end
+    return found
+end
+
+label("OPTIMIZADOR AVANZADO", 710, 24, 13).TextColor3 = Color3.fromRGB(120, 255, 170)
+makePropertyToggle("PARTÍCULAS Y HUMO", 738, Color3.fromRGB(45, 105, 80),
+    function() return descendantsOf({"ParticleEmitter", "Trail", "Beam", "Fire", "Smoke", "Sparkles"}) end,
+    "Enabled", false)
+makePropertyToggle("EFECTOS DE PANTALLA", 773, Color3.fromRGB(45, 105, 80),
+    function() return descendantsOf({"BloomEffect", "BlurEffect", "ColorCorrectionEffect", "DepthOfFieldEffect", "SunRaysEffect"}) end,
+    "Enabled", false)
+makePropertyToggle("LUCES DINÁMICAS", 808, Color3.fromRGB(45, 105, 80),
+    function() return descendantsOf({"PointLight", "SpotLight", "SurfaceLight"}) end,
+    "Enabled", false)
+makePropertyToggle("SOMBRAS GLOBALES", 843, Color3.fromRGB(45, 105, 80),
+    function() return {Lighting} end, "GlobalShadows", false)
+makePropertyToggle("TEXTURAS Y CALCOMANÍAS", 878, Color3.fromRGB(45, 105, 80),
+    function() return descendantsOf({"Decal", "Texture"}) end, "Transparency", 1)
+
+local terrain = Workspace:FindFirstChildOfClass("Terrain")
+local terrainDecorationOriginal
+local terrainDecorationOn = false
+local terrainButton = button("DECORACIÓN DEL TERRENO: OFF", 913, Color3.fromRGB(45, 105, 80), function()
+    if not terrain then notify("Terreno no disponible"); return end
+    terrainDecorationOn = not terrainDecorationOn
+    pcall(function()
+        if terrainDecorationOriginal == nil then terrainDecorationOriginal = terrain.Decoration end
+        terrain.Decoration = terrainDecorationOn and false or terrainDecorationOriginal
+    end)
+    terrainButton.Text = "DECORACIÓN DEL TERRENO: " .. (terrainDecorationOn and "ON" or "OFF")
+    terrainButton.BackgroundColor3 = terrainDecorationOn and Color3.fromRGB(155, 65, 75) or Color3.fromRGB(45, 105, 80)
+    notify(terrainDecorationOn and "Decoración del terreno reducida" or "Decoración del terreno restaurada")
+end)
+
+local waterOriginal = {}
+local waterReduced = false
+local waterButton = button("AGUA SIMPLE: OFF", 948, Color3.fromRGB(45, 105, 80), function()
+    if not terrain then notify("Terreno no disponible"); return end
+    waterReduced = not waterReduced
+    for _, prop in ipairs({"WaterWaveSize", "WaterWaveSpeed", "WaterReflectance"}) do
+        pcall(function()
+            if waterOriginal[prop] == nil then waterOriginal[prop] = terrain[prop] end
+            terrain[prop] = waterReduced and 0 or waterOriginal[prop]
+        end)
+    end
+    waterButton.Text = "AGUA SIMPLE: " .. (waterReduced and "ON" or "OFF")
+    waterButton.BackgroundColor3 = waterReduced and Color3.fromRGB(155, 65, 75) or Color3.fromRGB(45, 105, 80)
+    notify(waterReduced and "Efectos del agua reducidos" or "Agua restaurada")
+end)
+
+local qualityOriginal
+local lowQualityOn = false
+local qualityButton = button("CALIDAD MÍNIMA: OFF", 983, Color3.fromRGB(80, 80, 95), function()
+    lowQualityOn = not lowQualityOn
+    pcall(function()
+        if qualityOriginal == nil then qualityOriginal = settings().Rendering.QualityLevel end
+        settings().Rendering.QualityLevel = lowQualityOn and Enum.QualityLevel.Level01 or qualityOriginal
+        settings().Rendering.MeshPartDetailLevel = lowQualityOn and Enum.MeshPartDetailLevel.Level01 or Enum.MeshPartDetailLevel.Automatic
+    end)
+    qualityButton.Text = "CALIDAD MÍNIMA: " .. (lowQualityOn and "ON" or "OFF")
+    qualityButton.BackgroundColor3 = lowQualityOn and Color3.fromRGB(155, 65, 75) or Color3.fromRGB(80, 80, 95)
+    notify(lowQualityOn and "Calidad mínima solicitada" or "Calidad gráfica restaurada")
+end)
+
 local restoreButton = button("GRÁFICOS MÍNIMOS", 525, Color3.fromRGB(80, 80, 95), function()
     local ok = pcall(function()
         settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
@@ -696,4 +794,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN HUB] v3.0 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN HUB] v3.1 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
