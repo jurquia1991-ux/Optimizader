@@ -17,6 +17,7 @@ if old then old:Destroy() end
 local alive, minimized = true, false
 local selected, highlight = nil, nil
 local following = false
+local followButton
 local FOLLOW_OFFSET = CFrame.new(0, 0, 4)
 local saved = setmetatable({}, {__mode = "k"})
 local effectsOn, cullOn = false, false
@@ -112,12 +113,18 @@ end
 
 local function stopFollowing(message)
     following = false
-    if message then notify(message) end
+    if message then selectedText.Text = message end
 end
 
 local function selectPlayer(p)
     if p == LocalPlayer then return end
-    if following then stopFollowing("Seguimiento detenido: cambiaste de objetivo") end
+    if following then
+        stopFollowing("Seguimiento detenido: cambiaste de objetivo")
+        if followButton then
+            followButton.Text = "PEGARME AL JUGADOR: OFF"
+            followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155)
+        end
+    end
     selected = p
     selectedText.Text = "Objetivo: " .. p.DisplayName .. " (@" .. p.Name .. ")"
     clearHighlight()
@@ -197,7 +204,6 @@ button("IR JUNTO AL OBJETIVO (TU PERSONAJE)", 251, Color3.fromRGB(45, 105, 150),
     notify("Te moviste junto a " .. selected.DisplayName)
 end)
 
-local followButton
 followButton = button("PEGARME AL JUGADOR: OFF", 286, Color3.fromRGB(115, 70, 155), function()
     if following then
         stopFollowing("Seguimiento desactivado")
