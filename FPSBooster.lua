@@ -1,26 +1,22 @@
--- OPTIMIZADER | ULTRA POTATO v8 - CARTON MONOCHROME
--- Client-side visual style/performance changes only.
--- Roblox Luau does not expose a supported global render-resolution scale.
+-- OPTIMIZADER | ULTRA POTATO v9 - CARTON MONOCHROME + FPS HUD
+-- Client-side visual optimization and local FPS counter.
+-- Does not change actual render resolution or server-side performance.
 
 if _G.OPTIMIZADER_STOP then pcall(_G.OPTIMIZADER_STOP) end
 
+local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
 
 local CONFIG = {
     RENDER_DISTANCE = 160,
     CULL_INTERVAL = 3.5,
     BATCH_SIZE = 250,
     HIDE_WATER = true,
-
-    -- Cardboard / monochrome look:
-    MONOCHROME = true,
     CARTON_COLOR = Color3.fromRGB(145, 145, 145),
-    FORCE_PLASTIC = true,
-    REMOVE_SURFACE_TEXTURES = true,
-    DISABLE_ALL_LIGHTS = true,
-    DISABLE_ALL_PARTICLES = true,
+    FPS_SMOOTHING = 0.18,
 }
 
 local alive = true
@@ -31,10 +27,12 @@ local trackedLookup = setmetatable({}, {__mode = "k"})
 local originalTransparency = setmetatable({}, {__mode = "k"})
 local pending, queueHead, queueTail = {}, 1, 0
 local trackedParts = {}
+local player = Players.LocalPlayer
 
 local function connect(signal, callback)
     local c = signal:Connect(callback)
     connections[#connections + 1] = c
+    return c
 end
 
 local function protectedPart(part)
@@ -68,10 +66,8 @@ local function optimize(obj)
         pcall(function()
             obj.CastShadow = false
             obj.Reflectance = 0
-            if CONFIG.MONOCHROME and not protectedPart(obj) then
+            if not protectedPart(obj) then
                 obj.Color = CONFIG.CARTON_COLOR
-            end
-            if CONFIG.FORCE_PLASTIC then
                 obj.Material = Enum.Material.Plastic
                 obj.MaterialVariant = ""
             end
@@ -84,24 +80,18 @@ local function optimize(obj)
     elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail")
         or obj:IsA("Beam") or obj:IsA("Fire")
         or obj:IsA("Smoke") or obj:IsA("Sparkles") then
-        if CONFIG.DISABLE_ALL_PARTICLES then
-            pcall(function() obj.Enabled = false end)
-        end
+        pcall(function() obj.Enabled = false end)
     elseif obj:IsA("PointLight") or obj:IsA("SpotLight")
         or obj:IsA("SurfaceLight") then
-        if CONFIG.DISABLE_ALL_LIGHTS then
-            pcall(function()
-                obj.Enabled = false
-                obj.Shadows = false
-            end)
-        end
+        pcall(function()
+            obj.Enabled = false
+            obj.Shadows = false
+        end)
     elseif obj:IsA("Highlight") then
         pcall(function() obj.Enabled = false end)
     elseif obj:IsA("Decal") or obj:IsA("Texture")
         or obj:IsA("SurfaceAppearance") then
-        if CONFIG.REMOVE_SURFACE_TEXTURES then
-            pcall(function() obj:Destroy() end)
-        end
+        pcall(function() obj:Destroy() end)
     elseif obj:IsA("Atmosphere") then
         pcall(function()
             obj.Density = 0
@@ -134,7 +124,6 @@ local function restore(part)
     end
 end
 
--- Minimum quality and simple lighting.
 pcall(function()
     local rendering = settings().Rendering
     rendering.QualityLevel = Enum.QualityLevel.Level01
@@ -189,7 +178,6 @@ task.spawn(function()
     end
 end)
 
--- Hide only distant, anchored, non-collidable decorative parts.
 task.spawn(function()
     while alive do
         task.wait(CONFIG.CULL_INTERVAL)
@@ -226,16 +214,74 @@ task.spawn(function()
     end
 end)
 
+-- Compact FPS HUD. Uses smoothed RenderStepped delta time.
+local screenGui
+pcall(function()
+    screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "OptimizaderFPS"
+    screenGui.ResetOnSpawn = false
+    screenGui.IgnoreGuiInset = true
+    screenGui.DisplayOrder = 999
+    screenGui.Parent = player:WaitForChild("PlayerGui")
+
+    local panel = Instance.new("Frame")
+    panel.Name = "Panel"
+    panel.Size = UDim2.fromOffset(132, 42)
+    panel.Position = UDim2.new(1, -145, 0, 12)
+    panel.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+    panel.BackgroundTransparency = 0.12
+    panel.BorderSizePixel = 0
+    panel.Parent = screenGui
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 8)
+    corner.Parent = panel
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(150, 150, 150)
+    stroke.Thickness = 1
+    stroke.Transparency = 0.25
+    stroke.Parent = panel
+
+    local label = Instance.new("TextLabel")
+    label.Name = "FPS"
+    label.Size = UDim2.new(1, -10, 1, 0)
+    label.Position = UDim2.fromOffset(5, 0)
+    label.BackgroundTransparency = 1
+    label.Font = Enum.Font.GothamBold
+    label.Text = "FPS: --"
+    label.TextColor3 = Color3.fromRGB(235, 235, 235)
+    label.TextSize = 17
+    label.TextXAlignment = Enum.TextXAlignment.Center
+    label.Parent = panel
+
+    local smoothedDt = 1 / 60
+    local elapsed = 0
+    local frameCount = 0
+    connect(RunService.RenderStepped, function(dt)
+        if not alive or dt <= 0 then return end
+        smoothedDt = smoothedDt + (dt - smoothedDt) * CONFIG.FPS_SMOOTHING
+        elapsed += dt
+        frameCount += 1
+        if elapsed >= 0.4 then
+            local fps = math.floor((1 / smoothedDt) + 0.5)
+            label.Text = "FPS: " .. tostring(fps)
+            elapsed = 0
+            frameCount = 0
+        end
+    end)
+end)
+
 _G.OPTIMIZADER_STOP = function()
     if not alive then return end
     alive = false
     for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
     for part in pairs(originalTransparency) do restore(part) end
+    if screenGui then pcall(function() screenGui:Destroy() end) end
     trackedParts = {}
     pending = {}
-    print("[OPTIMIZADER] Detenido; objetos ocultos restaurados.")
+    print("[OPTIMIZADER] Detenido; HUD eliminado y objetos ocultos restaurados.")
 end
 
-print("[OPTIMIZADER] v8 CARTON MONOCHROME activado")
-print("[OPTIMIZADER] Graficos minimos + estilo monocromatico tipo carton")
-print("[OPTIMIZADER] Detener: _G.OPTIMIZADER_STOP()")
+print("[OPTIMIZADER] v9 CARTON MONOCHROME + FPS HUD activado")
+print("[OPTIMIZADER] Para detener: _G.OPTIMIZADER_STOP()")
