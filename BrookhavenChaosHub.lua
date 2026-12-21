@@ -1,4 +1,4 @@
--- BROOKHAVEN CHAOS HUB v2.4
+-- BROOKHAVEN CHAOS HUB v2.5
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -18,7 +18,7 @@ local alive, minimized = true, false
 local selected, highlight = nil, nil
 local following = false
 local orbitAngle = 0
-local orbitVehicleClone = nil
+local orbitVehicleModel = nil
 local vehicleOrbitAngle = 0
 local vehicleOrbitButton
 local followButton
@@ -81,7 +81,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN HUB  •  v2.3", 7, 28, 16)
+local title = label("BROOKHAVEN HUB  •  v2.5", 7, 28, 16)
 title.TextColor3 = Color3.fromRGB(195, 135, 255)
 local minimize = Instance.new("TextButton")
 minimize.Size = UDim2.fromOffset(30, 26)
@@ -312,18 +312,18 @@ escortButton = button("MODO ESCOLTA EN VEHÍCULO: OFF", 426, Color3.fromRGB(45, 
     notify("Escoltando detrás de " .. selected.DisplayName)
 end)
 
-local function clearOrbitVehicle()
-    if orbitVehicleClone then
-        pcall(function() orbitVehicleClone:Destroy() end)
-        orbitVehicleClone = nil
+local function stopVehicleOrbit(message)
+    orbitVehicleModel = nil
+    if vehicleOrbitButton then
+        vehicleOrbitButton.Text = "VEHÍCULO ORBITAL: OFF"
+        vehicleOrbitButton.BackgroundColor3 = Color3.fromRGB(145, 85, 45)
     end
+    if message then notify(message) end
 end
 
 vehicleOrbitButton = button("VEHÍCULO ORBITAL: OFF", 461, Color3.fromRGB(145, 85, 45), function()
-    if orbitVehicleClone then
-        clearOrbitVehicle()
-        vehicleOrbitButton.Text = "VEHÍCULO ORBITAL: OFF"
-        notify("Vehículo orbital visual detenido")
+    if orbitVehicleModel then
+        stopVehicleOrbit("Órbita del vehículo detenida")
         return
     end
     if not selected or not selected.Character or not selected.Character:FindFirstChild("HumanoidRootPart") then
@@ -333,6 +333,7 @@ vehicleOrbitButton = button("VEHÍCULO ORBITAL: OFF", 461, Color3.fromRGB(145, 8
     local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
     if not myRoot then notify("Tu personaje no está disponible"); return end
 
+    -- Busca un vehículo REAL y desocupado cercano. No crea clones ni ancla piezas.
     local chosenModel, bestDistance = nil, math.huge
     local checked = {}
     for _, obj in ipairs(Workspace:GetDescendants()) do
@@ -350,31 +351,15 @@ vehicleOrbitButton = button("VEHÍCULO ORBITAL: OFF", 461, Color3.fromRGB(145, 8
         end
     end
     if not chosenModel then
-        notify("Acércate a un vehículo desocupado y vuelve a intentar")
+        notify("No encontré un vehículo real vacío a menos de 180 studs")
         return
     end
 
-    local ok, clone = pcall(function() return chosenModel:Clone() end)
-    if not ok or not clone then
-        notify("No se pudo crear la copia visual del vehículo")
-        return
-    end
-    for _, item in ipairs(clone:GetDescendants()) do
-        if item:IsA("Script") or item:IsA("LocalScript") or item:IsA("ModuleScript") then
-            item:Destroy()
-        elseif item:IsA("BasePart") then
-            item.Anchored = true
-            item.CanCollide = false
-            item.CanTouch = false
-            item.CanQuery = false
-        end
-    end
-    clone.Name = "BrookhavenLocalOrbitVehicle"
-    clone.Parent = Workspace
-    orbitVehicleClone = clone
+    orbitVehicleModel = chosenModel
     vehicleOrbitAngle = 0
     vehicleOrbitButton.Text = "DETENER VEHÍCULO ORBITAL"
-    notify("Copia visual orbitando al objetivo; no empuja ni golpea")
+    vehicleOrbitButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
+    notify("Intentando mover el vehículo real alrededor de " .. selected.DisplayName .. ". El servidor puede bloquearlo.")
 end)
 
 local effectsButton = button("REDUCIR EFECTOS: OFF", 495, Color3.fromRGB(45, 105, 80), function()
@@ -474,18 +459,16 @@ conn(RunService.RenderStepped, function(dt)
             end
         end
     end
-    if orbitVehicleClone then
+    if orbitVehicleModel then
         local targetRoot = selected and selected.Character and selected.Character:FindFirstChild("HumanoidRootPart")
-        if targetRoot and orbitVehicleClone.Parent then
+        if targetRoot and orbitVehicleModel.Parent then
             vehicleOrbitAngle = (vehicleOrbitAngle + dt * 2.8) % (math.pi * 2)
             local radius = 13
             local position = targetRoot.Position + Vector3.new(math.cos(vehicleOrbitAngle) * radius, 2, math.sin(vehicleOrbitAngle) * radius)
             local facing = CFrame.lookAt(position, targetRoot.Position)
-            pcall(function() orbitVehicleClone:PivotTo(facing) end)
+            pcall(function() orbitVehicleModel:PivotTo(facing) end)
         else
-            clearOrbitVehicle()
-            if vehicleOrbitButton then vehicleOrbitButton.Text = "VEHÍCULO ORBITAL: OFF" end
-            notify("Vehículo orbital detenido: objetivo no disponible")
+            stopVehicleOrbit("Vehículo orbital detenido: objetivo o vehículo no disponible")
         end
     end
     if following then
@@ -524,7 +507,7 @@ local function cleanup()
     if not alive then return end
     alive = false
     following = false
-    clearOrbitVehicle()
+    stopVehicleOrbit()
     stopDriving()
     local cam = Workspace.CurrentCamera
     local myHum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
@@ -540,4 +523,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN HUB] v2.4 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN HUB] v2.5 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
