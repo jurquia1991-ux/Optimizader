@@ -1,21 +1,24 @@
--- OPTIMIZADER | ULTRA POTATO v4 - EXTREME
--- Client-side visual optimization only.
+-- OPTIMIZADER | ULTRA POTATO v5 - SMART EXTREME
+-- Client-side visual optimization. No fake render-scale control:
 -- Roblox Luau does not expose a supported global render-resolution scale.
 
 local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
 
 local CONFIG = {
-    RENDER_DISTANCE = 400,
-    CULL_INTERVAL = 2.5,
+    RENDER_DISTANCE = 250, -- aggressive local visual culling, in studs
+    CULL_INTERVAL = 3,
     ENABLE_DISTANCE_CULLING = true,
-    HIDE_WATER = true,
+    HIDE_WATER = false, -- safer default for maps that use water
+    BATCH_SIZE = 300,
 }
 
 local optimized = setmetatable({}, {__mode = "k"})
 local originalTransparency = setmetatable({}, {__mode = "k"})
-local trackedParts = {}
 local trackedLookup = setmetatable({}, {__mode = "k"})
+local trackedParts = {}
+local pending = {}
+local pendingLookup = setmetatable({}, {__mode = "k"})
 
 local function track(part)
     if CONFIG.ENABLE_DISTANCE_CULLING and not trackedLookup[part] then
@@ -25,64 +28,75 @@ local function track(part)
 end
 
 local function isCharacterPart(part)
-    local parent = part.Parent
-    while parent and parent ~= Workspace do
-        if parent:IsA("Model") and parent:FindFirstChildOfClass("Humanoid") then
+    local node = part.Parent
+    while node and node ~= Workspace do
+        if node:IsA("Model") and node:FindFirstChildOfClass("Humanoid") then
             return true
         end
-        parent = parent.Parent
+        node = node.Parent
     end
     return false
 end
 
 local function optimize(obj)
-    if obj:IsA("BasePart") then track(obj) end
-    if optimized[obj] then return end
+    if not obj or optimized[obj] then return end
     optimized[obj] = true
 
-    pcall(function()
-        if obj:IsA("BasePart") then
+    if obj:IsA("BasePart") then
+        track(obj)
+        pcall(function()
             obj.CastShadow = false
             obj.Reflectance = 0
             obj.Material = Enum.Material.Plastic
-            pcall(function() obj.MaterialVariant = "" end)
+            obj.MaterialVariant = ""
             if obj:IsA("MeshPart") then
                 obj.RenderFidelity = Enum.RenderFidelity.Performance
             end
-        elseif obj:IsA("PostEffect") then
-            obj.Enabled = false
-        elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail")
-            or obj:IsA("Beam") or obj:IsA("Fire")
-            or obj:IsA("Smoke") or obj:IsA("Sparkles") then
-            obj.Enabled = false
-        elseif obj:IsA("PointLight") or obj:IsA("SpotLight")
-            or obj:IsA("SurfaceLight") then
+        end)
+    elseif obj:IsA("PostEffect") then
+        pcall(function() obj.Enabled = false end)
+    elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail")
+        or obj:IsA("Beam") or obj:IsA("Fire")
+        or obj:IsA("Smoke") or obj:IsA("Sparkles") then
+        pcall(function() obj.Enabled = false end)
+    elseif obj:IsA("PointLight") or obj:IsA("SpotLight")
+        or obj:IsA("SurfaceLight") then
+        pcall(function()
             obj.Enabled = false
             obj.Shadows = false
-        elseif obj:IsA("Highlight") then
-            obj.Enabled = false
-        elseif obj:IsA("Decal") or obj:IsA("Texture")
-            or obj:IsA("SurfaceAppearance") then
-            obj:Destroy()
-        elseif obj:IsA("Atmosphere") then
+        end)
+    elseif obj:IsA("Highlight") then
+        pcall(function() obj.Enabled = false end)
+    elseif obj:IsA("Decal") or obj:IsA("Texture")
+        or obj:IsA("SurfaceAppearance") then
+        pcall(function() obj:Destroy() end)
+    elseif obj:IsA("Atmosphere") then
+        pcall(function()
             obj.Density = 0
             obj.Haze = 0
             obj.Glare = 0
-        elseif obj:IsA("Clouds") then
-            obj.Enabled = false
-        elseif obj:IsA("Sky") then
+        end)
+    elseif obj:IsA("Clouds") then
+        pcall(function() obj.Enabled = false end)
+    elseif obj:IsA("Sky") then
+        pcall(function()
             obj.CelestialBodiesShown = false
             obj.StarCount = 0
-        end
-    end)
+        end)
+    end
+end
+
+local function queueOptimize(obj)
+    if obj and not optimized[obj] and not pendingLookup[obj] then
+        pendingLookup[obj] = true
+        pending[#pending + 1] = obj
+    end
 end
 
 pcall(function()
     local rendering = settings().Rendering
     rendering.QualityLevel = Enum.QualityLevel.Level01
-    pcall(function()
-        rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
-    end)
+    rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
 end)
 
 pcall(function()
@@ -91,17 +105,7 @@ pcall(function()
     Lighting.EnvironmentSpecularScale = 0
     Lighting.FogEnd = 1000000
     Lighting.ShadowSoftness = 0
-    pcall(function() Lighting.Technology = Enum.Technology.Compatibility end)
-end)
-
-for _, obj in ipairs(Lighting:GetDescendants()) do optimize(obj) end
-for _, obj in ipairs(Workspace:GetDescendants()) do optimize(obj) end
-
-Workspace.DescendantAdded:Connect(function(obj)
-    task.defer(optimize, obj)
-end)
-Lighting.DescendantAdded:Connect(function(obj)
-    task.defer(optimize, obj)
+    Lighting.Technology = Enum.Technology.Compatibility
 end)
 
 pcall(function()
@@ -113,15 +117,40 @@ pcall(function()
     if CONFIG.HIDE_WATER then terrain.WaterTransparency = 1 end
 end)
 
+-- Queue additions so a map loading many objects does not create thousands of
+-- simultaneous deferred tasks or one large startup hitch.
+for _, obj in ipairs(Lighting:GetDescendants()) do queueOptimize(obj) end
+for _, obj in ipairs(Workspace:GetDescendants()) do queueOptimize(obj) end
+
+Workspace.DescendantAdded:Connect(queueOptimize)
+Lighting.DescendantAdded:Connect(queueOptimize)
+
+task.spawn(function()
+    while true do
+        local processed = 0
+        while #pending > 0 and processed < CONFIG.BATCH_SIZE do
+            local obj = table.remove(pending)
+            pendingLookup[obj] = nil
+            optimize(obj)
+            processed += 1
+        end
+        if #pending > 0 then
+            task.wait()
+        else
+            task.wait(0.25)
+        end
+    end
+end)
+
 if CONFIG.ENABLE_DISTANCE_CULLING then
     task.spawn(function()
+        local maxDistanceSquared = CONFIG.RENDER_DISTANCE * CONFIG.RENDER_DISTANCE
         while true do
             task.wait(CONFIG.CULL_INTERVAL)
             local camera = Workspace.CurrentCamera
             if camera then
                 local cameraPosition = camera.CFrame.Position
                 local alive = {}
-
                 for index, part in ipairs(trackedParts) do
                     if part and part.Parent then
                         if isCharacterPart(part) then
@@ -131,9 +160,11 @@ if CONFIG.ENABLE_DISTANCE_CULLING then
                                 originalTransparency[part] = nil
                             end
                         else
-                            local distance = (part.Position - cameraPosition).Magnitude
-                                - (part.Size.Magnitude * 0.5)
-                            if distance > CONFIG.RENDER_DISTANCE then
+                            local offset = part.Position - cameraPosition
+                            local distanceSquared = offset:Dot(offset)
+                            local radius = part.Size.Magnitude * 0.5
+                            local limit = CONFIG.RENDER_DISTANCE + radius
+                            if distanceSquared > limit * limit then
                                 if originalTransparency[part] == nil then
                                     originalTransparency[part] = part.LocalTransparencyModifier
                                 end
@@ -151,7 +182,7 @@ if CONFIG.ENABLE_DISTANCE_CULLING then
                         trackedLookup[part] = nil
                         originalTransparency[part] = nil
                     end
-                    if index % 250 == 0 then task.wait() end
+                    if index % CONFIG.BATCH_SIZE == 0 then task.wait() end
                 end
                 trackedParts = alive
             end
@@ -159,5 +190,6 @@ if CONFIG.ENABLE_DISTANCE_CULLING then
     end)
 end
 
-print("[OPTIMIZADER] ULTRA POTATO v4 EXTREME enabled")
-print("[OPTIMIZADER] Render distance: " .. tostring(CONFIG.RENDER_DISTANCE) .. " studs")
+print("[OPTIMIZADER] ULTRA POTATO v5 SMART EXTREME enabled")
+print("[OPTIMIZADER] Local visual culling: " .. tostring(CONFIG.RENDER_DISTANCE) .. " studs")
+print("[OPTIMIZADER] Note: this does not change Roblox's actual render resolution.")
