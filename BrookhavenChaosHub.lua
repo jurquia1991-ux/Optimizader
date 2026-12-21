@@ -1,4 +1,4 @@
--- BROOKHAVEN CHAOS HUB v2.9
+-- BROOKHAVEN CHAOS HUB v3.0
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -25,6 +25,12 @@ local spinRemaining = 0
 local spinButton
 local spectating = false
 local savedCameraSubject = nil
+local freeCamera = false
+local freeCameraPosition, freeCameraYaw, freeCameraPitch
+local freeCameraButtons = {}
+local freeCameraTouch, freeCameraLastTouch
+local savedCameraType, savedCameraFov
+local savedQualityLevel
 local FOLLOW_OFFSET = CFrame.new(0, 0, 4)
 local saved = setmetatable({}, {__mode = "k"})
 local effectsOn, cullOn = false, false
@@ -83,7 +89,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN HUB  •  v2.9", 7, 28, 16)
+local title = label("BROOKHAVEN HUB  •  v3.0", 7, 28, 16)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(195, 135, 255)
 local minimize = Instance.new("TextButton")
@@ -106,12 +112,14 @@ content.BorderSizePixel = 0
 content.ScrollBarThickness = 5
 content.ScrollBarImageColor3 = Color3.fromRGB(165, 105, 235)
 content.ScrollingDirection = Enum.ScrollingDirection.Y
-content.CanvasSize = UDim2.fromOffset(0, 590)
+content.CanvasSize = UDim2.fromOffset(0, 710)
 content.Active = true
 content.Parent = main
 
-local fps = label("FPS: --   |   Ping visual: -- ms", 40, 24, 12)
+local fps = label("FPS: --  |  Frame: -- ms", 40, 22, 12)
 fps.TextColor3 = Color3.fromRGB(120, 255, 170)
+local networkStatus = label("PING: -- ms  |  PERSONAJE: --", 62, 22, 11)
+networkStatus.TextColor3 = Color3.fromRGB(150, 210, 255)
 local section = label("JUGADORES / VEHÍCULO", 70, 22, 12)
 section.TextColor3 = Color3.fromRGB(195, 135, 255)
 
@@ -268,7 +276,7 @@ button("SALTO DE ESCAPE", 321, Color3.fromRGB(35, 125, 95), function()
     else notify("Personaje no disponible") end
 end)
 
-local cameraButton, autoDriveButton, escortButton
+local cameraButton, freeCameraButton, autoDriveButton, escortButton
 cameraButton = button("CÁMARA ESPÍA: OFF", 356, Color3.fromRGB(85, 75, 135), function()
     if spectating then
         local cam = Workspace.CurrentCamera
@@ -288,6 +296,113 @@ cameraButton = button("CÁMARA ESPÍA: OFF", 356, Color3.fromRGB(85, 75, 135), f
     spectating = true
     cameraButton.Text = "VOLVER A MI CÁMARA"
     notify("Observando a " .. selected.DisplayName .. " (solo local)")
+end)
+
+
+local function stopFreeCamera()
+    if not freeCamera then return end
+    freeCamera = false
+    local cam = Workspace.CurrentCamera
+    if cam then
+        cam.CameraType = savedCameraType or Enum.CameraType.Custom
+        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        cam.CameraSubject = hum or savedCameraSubject
+        if savedCameraFov then cam.FieldOfView = savedCameraFov end
+    end
+    for key in pairs(freeCameraButtons) do freeCameraButtons[key] = false end
+    if freeCameraButton then
+        freeCameraButton.Text = "CÁMARA LIBRE: OFF"
+        freeCameraButton.BackgroundColor3 = Color3.fromRGB(85, 75, 135)
+    end
+    notify("Cámara devuelta a tu personaje")
+end
+
+freeCameraButton = button("CÁMARA LIBRE: OFF", 560, Color3.fromRGB(85, 75, 135), function()
+    if freeCamera then stopFreeCamera(); return end
+    local cam = Workspace.CurrentCamera
+    if not cam then notify("Cámara no disponible"); return end
+    savedCameraType = cam.CameraType
+    savedCameraSubject = cam.CameraSubject
+    savedCameraFov = cam.FieldOfView
+    local look = cam.CFrame.LookVector
+    freeCameraYaw = math.atan2(-look.X, -look.Z)
+    freeCameraPitch = math.asin(math.clamp(look.Y, -0.98, 0.98))
+    freeCameraPosition = cam.CFrame.Position
+    freeCamera = true
+    cam.CameraType = Enum.CameraType.Scriptable
+    freeCameraButton.Text = "CÁMARA LIBRE: ON"
+    freeCameraButton.BackgroundColor3 = Color3.fromRGB(45, 135, 100)
+    notify("Cámara libre: desliza fuera del panel para mirar")
+end)
+
+local function cameraMoveButton(text, x, y, key)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0.5, -15, 0, 28)
+    b.Position = UDim2.fromOffset(x, y)
+    b.BackgroundColor3 = Color3.fromRGB(48, 55, 75)
+    b.TextColor3 = Color3.new(1, 1, 1)
+    b.Text = text
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 11
+    b.Parent = content
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+    freeCameraButtons[key] = false
+    conn(b.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            freeCameraButtons[key] = true
+        end
+    end)
+    conn(b.InputEnded, function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            freeCameraButtons[key] = false
+        end
+    end)
+end
+cameraMoveButton("↑ AVANZAR", 10, 595, "Forward")
+cameraMoveButton("↓ RETROCEDER", 10 + (main.AbsoluteSize.X / 2) - 15, 595, "Back")
+cameraMoveButton("← IZQUIERDA", 10, 628, "Left")
+cameraMoveButton("DERECHA →", 10 + (main.AbsoluteSize.X / 2) - 15, 628, "Right")
+cameraMoveButton("SUBIR +", 10, 661, "Up")
+cameraMoveButton("BAJAR −", 10 + (main.AbsoluteSize.X / 2) - 15, 661, "Down")
+
+conn(UIS.InputBegan, function(input, processed)
+    if processed then return end
+    local map = { [Enum.KeyCode.W] = "Forward", [Enum.KeyCode.S] = "Back",
+        [Enum.KeyCode.A] = "Left", [Enum.KeyCode.D] = "Right",
+        [Enum.KeyCode.E] = "Up", [Enum.KeyCode.Q] = "Down" }
+    local key = map[input.KeyCode]
+    if key then freeCameraButtons[key] = true end
+end)
+conn(UIS.InputEnded, function(input)
+    local map = { [Enum.KeyCode.W] = "Forward", [Enum.KeyCode.S] = "Back",
+        [Enum.KeyCode.A] = "Left", [Enum.KeyCode.D] = "Right",
+        [Enum.KeyCode.E] = "Up", [Enum.KeyCode.Q] = "Down" }
+    local key = map[input.KeyCode]
+    if key then freeCameraButtons[key] = false end
+    if input == freeCameraTouch then freeCameraTouch, freeCameraLastTouch = nil, nil end
+end)
+conn(UIS.InputBegan, function(input)
+    if not freeCamera or input.UserInputType ~= Enum.UserInputType.Touch then return end
+    local p = input.Position
+    local topLeft, size = main.AbsolutePosition, main.AbsoluteSize
+    local inside = p.X >= topLeft.X and p.X <= topLeft.X + size.X and p.Y >= topLeft.Y and p.Y <= topLeft.Y + size.Y
+    if not inside then freeCameraTouch, freeCameraLastTouch = input, p end
+end)
+conn(UIS.InputChanged, function(input)
+    if not freeCamera then return end
+    if input.UserInputType == Enum.UserInputType.Touch and input == freeCameraTouch then
+        local p = input.Position
+        if freeCameraLastTouch then
+            local d = p - freeCameraLastTouch
+            freeCameraYaw -= d.X * 0.004
+            freeCameraPitch = math.clamp(freeCameraPitch - d.Y * 0.004, -1.45, 1.45)
+        end
+        freeCameraLastTouch = p
+    elseif input.UserInputType == Enum.UserInputType.MouseMovement and UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+        local d = UIS:GetMouseDelta()
+        freeCameraYaw -= d.X * 0.003
+        freeCameraPitch = math.clamp(freeCameraPitch - d.Y * 0.003, -1.45, 1.45)
+    end
 end)
 
 local function findMyVehicleSeat()
@@ -358,7 +473,7 @@ spinButton = button("GIRO 360°: OFF", 461, Color3.fromRGB(150, 85, 45), functio
     notify("¡Giro 360° en curso!")
 end)
 
-local effectsButton = button("REDUCIR EFECTOS: OFF", 495, Color3.fromRGB(45, 105, 80), function()
+local effectsButton = button("OPTIMIZADOR: OFF", 495, Color3.fromRGB(45, 105, 80), function()
     effectsOn = not effectsOn
     for _, obj in ipairs(game:GetDescendants()) do
         if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
@@ -370,8 +485,20 @@ local effectsButton = button("REDUCIR EFECTOS: OFF", 495, Color3.fromRGB(45, 105
             set(obj, "Shadows", false)
         end
     end
-    effectsButton.Text = "REDUCIR EFECTOS: " .. (effectsOn and "ON" or "OFF")
-    notify(effectsOn and "Efectos locales reducidos" or "Efectos restaurados")
+    if effectsOn then
+        set(Lighting, "GlobalShadows", false)
+        set(Lighting, "EnvironmentDiffuseScale", 0)
+        set(Lighting, "EnvironmentSpecularScale", 0)
+        pcall(function()
+            if savedQualityLevel == nil then savedQualityLevel = settings().Rendering.QualityLevel end
+            settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+            settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
+        end)
+    else
+        if savedQualityLevel ~= nil then pcall(function() settings().Rendering.QualityLevel = savedQualityLevel end) end
+    end
+    effectsButton.Text = "OPTIMIZADOR: " .. (effectsOn and "ON" or "OFF")
+    notify(effectsOn and "Optimización local activada" or "Efectos restaurados; calidad manual puede variar")
 end)
 
 local restoreButton = button("GRÁFICOS MÍNIMOS", 525, Color3.fromRGB(80, 80, 95), function()
@@ -418,6 +545,23 @@ end)
 local smooth, elapsed = 1/60, 0
 conn(RunService.RenderStepped, function(dt)
     if not alive or dt <= 0 then return end
+    if freeCamera then
+        local cam = Workspace.CurrentCamera
+        if cam then
+            local rotation = CFrame.fromOrientation(freeCameraPitch, freeCameraYaw, 0)
+            local move = Vector3.zero
+            if freeCameraButtons.Forward then move += Vector3.new(0, 0, -1) end
+            if freeCameraButtons.Back then move += Vector3.new(0, 0, 1) end
+            if freeCameraButtons.Left then move += Vector3.new(-1, 0, 0) end
+            if freeCameraButtons.Right then move += Vector3.new(1, 0, 0) end
+            if freeCameraButtons.Up then move += Vector3.new(0, 1, 0) end
+            if freeCameraButtons.Down then move += Vector3.new(0, -1, 0) end
+            if move.Magnitude > 0 then
+                freeCameraPosition += rotation:VectorToWorldSpace(move.Unit) * (42 * math.min(dt, 0.05))
+            end
+            cam.CFrame = CFrame.new(freeCameraPosition) * rotation
+        end
+    end
     if drivingMode then
         local seat = findMyVehicleSeat()
         local targetRoot = selected and selected.Character and selected.Character:FindFirstChild("HumanoidRootPart")
@@ -509,6 +653,14 @@ conn(RunService.RenderStepped, function(dt)
     elapsed += dt
     if elapsed >= 0.3 then
         fps.Text = "FPS: " .. math.floor(1 / smooth + 0.5) .. "  |  Frame: " .. math.floor(smooth * 1000 + 0.5) .. " ms"
+        local pingText = "--"
+        pcall(function()
+            local item = game:GetService("Stats").Network.ServerStatsItem["Data Ping"]
+            pingText = tostring(math.floor(item:GetValue() + 0.5))
+        end)
+        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        local stateText = hum and (math.floor(hum.Health) .. " HP / " .. hum:GetState().Name) or "Sin personaje"
+        networkStatus.Text = "PING: " .. pingText .. " ms  |  " .. stateText
         elapsed = 0
     end
 end)
@@ -517,6 +669,7 @@ local function cleanup()
     if not alive then return end
     alive = false
     following = false
+    if freeCamera then stopFreeCamera() end
     spinningVehicle = nil
     spinRemaining = 0
     stopDriving()
@@ -534,4 +687,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN HUB] v2.8 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN HUB] v3.0 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
