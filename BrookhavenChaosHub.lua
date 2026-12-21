@@ -1,4 +1,4 @@
--- BROOKHAVEN CHAOS HUB v2.1
+-- BROOKHAVEN CHAOS HUB v2.2
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -18,6 +18,9 @@ local alive, minimized = true, false
 local selected, highlight = nil, nil
 local following = false
 local followButton
+local drivingMode = nil -- "goto" or "escort"
+local spectating = false
+local savedCameraSubject = nil
 local FOLLOW_OFFSET = CFrame.new(0, 0, 4)
 local saved = setmetatable({}, {__mode = "k"})
 local effectsOn, cullOn = false, false
@@ -165,7 +168,18 @@ end
 refreshPlayers()
 conn(Players.PlayerAdded, refreshPlayers)
 conn(Players.PlayerRemoving, function(p)
-    if selected == p then stopFollowing("El objetivo salió del servidor"); selected = nil; selectedText.Text = "Objetivo: salió del servidor"; clearHighlight() end
+    if selected == p then
+        stopFollowing("El objetivo salió del servidor")
+        if followButton then followButton.Text = "PEGARME AL JUGADOR: OFF"; followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155) end
+        drivingMode = nil
+        if spectating then
+            local cam = Workspace.CurrentCamera
+            local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+            if cam and hum then cam.CameraSubject = hum end
+            spectating = false
+        end
+        selected = nil; selectedText.Text = "Objetivo: salió del servidor"; clearHighlight()
+    end
     refreshPlayers()
 end)
 
@@ -232,9 +246,68 @@ button("SALTO DE ESCAPE", 321, Color3.fromRGB(35, 125, 95), function()
     else notify("Personaje no disponible") end
 end)
 
-local optTitle = label("OPTIMIZACIÓN", 357, 20, 12)
+local cameraButton = button("CÁMARA ESPÍA: OFF", 356, Color3.fromRGB(85, 75, 135), function()
+    if spectating then
+        local cam = Workspace.CurrentCamera
+        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        if cam and hum then cam.CameraSubject = hum end
+        spectating = false
+        cameraButton.Text = "CÁMARA ESPÍA: OFF"
+        notify("Cámara devuelta a tu personaje")
+        return
+    end
+    if not selected then notify("Selecciona primero un jugador"); return end
+    local targetHum = selected.Character and selected.Character:FindFirstChildOfClass("Humanoid")
+    local cam = Workspace.CurrentCamera
+    if not cam or not targetHum then notify("El objetivo no tiene cámara disponible"); return end
+    savedCameraSubject = cam.CameraSubject
+    cam.CameraSubject = targetHum
+    spectating = true
+    cameraButton.Text = "VOLVER A MI CÁMARA"
+    notify("Observando a " .. selected.DisplayName .. " (solo local)")
+end)
+
+local function findMyVehicleSeat()
+    local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+    if not hum then return nil end
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("VehicleSeat") and obj.Occupant == hum then return obj end
+    end
+    return nil
+end
+
+local function stopDriving(message)
+    drivingMode = nil
+    local seat = findMyVehicleSeat()
+    if seat then pcall(function() seat.ThrottleFloat = 0; seat.SteerFloat = 0 end) end
+    if message then notify(message) end
+end
+
+local autoDriveButton = button("CONDUCIR HACIA OBJETIVO", 391, Color3.fromRGB(45, 105, 150), function()
+    if drivingMode == "goto" then stopDriving("Conducción automática detenida"); autoDriveButton.Text = "CONDUCIR HACIA OBJETIVO"; return end
+    if not selected or not selected.Character or not selected.Character:FindFirstChild("HumanoidRootPart") then
+        notify("Selecciona un jugador con personaje"); return
+    end
+    if not findMyVehicleSeat() then notify("Debes estar sentado en tu propio vehículo"); return end
+    drivingMode = "goto"
+    autoDriveButton.Text = "DETENER CONDUCCIÓN"
+    notify("Conduciendo hacia el objetivo; mantén libre el camino")
+end)
+
+local escortButton = button("MODO ESCOLTA EN VEHÍCULO: OFF", 426, Color3.fromRGB(45, 105, 150), function()
+    if drivingMode == "escort" then stopDriving("Modo escolta desactivado"); escortButton.Text = "MODO ESCOLTA EN VEHÍCULO: OFF"; return end
+    if not selected or not selected.Character or not selected.Character:FindFirstChild("HumanoidRootPart") then
+        notify("Selecciona un jugador con personaje"); return
+    end
+    if not findMyVehicleSeat() then notify("Debes estar sentado en tu propio vehículo"); return end
+    drivingMode = "escort"
+    escortButton.Text = "DETENER ESCOLTA"
+    notify("Escoltando detrás de " .. selected.DisplayName)
+end)
+
+local optTitle = label("OPTIMIZACIÓN", 461, 20, 12)
 optTitle.TextColor3 = Color3.fromRGB(120, 255, 170)
-local effectsButton = button("REDUCIR EFECTOS: OFF", 381, Color3.fromRGB(45, 105, 80), function()
+local effectsButton = button("REDUCIR EFECTOS: OFF", 485, Color3.fromRGB(45, 105, 80), function()
     effectsOn = not effectsOn
     for _, obj in ipairs(game:GetDescendants()) do
         if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
@@ -250,7 +323,7 @@ local effectsButton = button("REDUCIR EFECTOS: OFF", 381, Color3.fromRGB(45, 105
     notify(effectsOn and "Efectos locales reducidos" or "Efectos restaurados")
 end)
 
-local restoreButton = button("GRÁFICOS MÍNIMOS", 416, Color3.fromRGB(80, 80, 95), function()
+local restoreButton = button("GRÁFICOS MÍNIMOS", 520, Color3.fromRGB(80, 80, 95), function()
     local ok = pcall(function()
         settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
         settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
@@ -262,7 +335,7 @@ local restoreButton = button("GRÁFICOS MÍNIMOS", 416, Color3.fromRGB(80, 80, 9
 end)
 
 -- Panel is slightly taller to fit controls; make it scroll-friendly on small screens.
-main.Size = UDim2.fromOffset(310, 455)
+main.Size = UDim2.fromOffset(310, 560)
 
 -- Drag by the title bar; touch supported.
 local dragging, dragInput, dragStart, startPos
@@ -286,13 +359,41 @@ conn(minimize.Activated, function()
     for _, child in ipairs(main:GetChildren()) do
         if child ~= title and child ~= minimize and child:IsA("GuiObject") then child.Visible = not minimized end
     end
-    main.Size = minimized and UDim2.fromOffset(310, 42) or UDim2.fromOffset(310, 455)
+    main.Size = minimized and UDim2.fromOffset(310, 42) or UDim2.fromOffset(310, 560)
     minimize.Text = minimized and "+" or "—"
 end)
 
 local smooth, elapsed = 1/60, 0
 conn(RunService.RenderStepped, function(dt)
     if not alive or dt <= 0 then return end
+    if drivingMode then
+        local seat = findMyVehicleSeat()
+        local targetRoot = selected and selected.Character and selected.Character:FindFirstChild("HumanoidRootPart")
+        if not seat or not targetRoot then
+            stopDriving("Conducción pausada: vehículo u objetivo no disponible")
+            autoDriveButton.Text = "CONDUCIR HACIA OBJETIVO"
+            escortButton.Text = "MODO ESCOLTA EN VEHÍCULO: OFF"
+        else
+            local destination
+            if drivingMode == "escort" then
+                destination = (targetRoot.CFrame * CFrame.new(0, 0, 18)).Position
+            else
+                destination = targetRoot.Position
+            end
+            local delta = destination - seat.Position
+            local distance = delta.Magnitude
+            if drivingMode == "goto" and distance < 9 then
+                stopDriving("Llegaste cerca del objetivo")
+                autoDriveButton.Text = "CONDUCIR HACIA OBJETIVO"
+            elseif distance > 0.1 then
+                local localDirection = seat.CFrame:VectorToObjectSpace(delta.Unit)
+                local steer = math.clamp(localDirection.X * 2.2, -1, 1)
+                local throttle = (math.abs(localDirection.X) > 0.88 and distance > 12) and 0.45 or 1
+                if distance < 14 then throttle = 0.35 end
+                pcall(function() seat.SteerFloat = steer; seat.ThrottleFloat = throttle end)
+            end
+        end
+    end
     if following then
         local targetChar = selected and selected.Character
         local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
@@ -323,6 +424,10 @@ local function cleanup()
     if not alive then return end
     alive = false
     following = false
+    stopDriving()
+    local cam = Workspace.CurrentCamera
+    local myHum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+    if cam and myHum then cam.CameraSubject = myHum end
     for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
     clearHighlight()
     for obj, props in pairs(saved) do
@@ -334,4 +439,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN HUB] v2.1 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN HUB] v2.2 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
