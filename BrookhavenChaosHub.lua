@@ -1,4 +1,4 @@
--- BROOKHAVEN CHAOS HUB v6.0
+-- BROOKHAVEN CHAOS HUB v7.0
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -95,7 +95,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN CHAOS  •  v5.0", 7, 28, 16)
+local title = label("BROOKHAVEN CHAOS  •  v7.0", 7, 28, 16)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(105, 210, 255)
 local minimize = Instance.new("TextButton")
@@ -118,7 +118,7 @@ content.BorderSizePixel = 0
 content.ScrollBarThickness = 5
 content.ScrollBarImageColor3 = Color3.fromRGB(165, 105, 235)
 content.ScrollingDirection = Enum.ScrollingDirection.Y
-content.CanvasSize = UDim2.fromOffset(0, 1255)
+content.CanvasSize = UDim2.fromOffset(0, 1315)
 content.Active = true
 content.Parent = main
 
@@ -830,6 +830,148 @@ conn(UIS.InputEnded, function(input)
     if key then flightControls[key] = false end
 end)
 
+
+-- PISTOLA DE PORTALES: dos disparos crean una pareja de portales locales.
+-- Solo afecta al cliente que ejecuta el script; el servidor puede corregir el teletransporte.
+local portalGun
+local portalPair = {}
+local portalCooldown = 0
+local function clearPortals()
+    for _, portal in ipairs(portalPair) do
+        if portal.model then portal.model:Destroy() end
+    end
+    portalPair = {}
+end
+
+local function makePortal(position, normal, color)
+    local model = Instance.new("Model")
+    model.Name = "ChaosPortal"
+    model.Parent = Workspace
+
+    local up = Vector3.new(0, 1, 0)
+    if math.abs(normal:Dot(up)) > 0.95 then up = Vector3.new(1, 0, 0) end
+    local right = up:Cross(normal).Unit
+    up = normal:Cross(right).Unit
+    local frame = CFrame.fromMatrix(position, normal, right, up)
+
+    local disc = Instance.new("Part")
+    disc.Name = "PortalSurface"
+    disc.Shape = Enum.PartType.Cylinder
+    disc.Size = Vector3.new(0.22, 9.2, 9.2)
+    disc.CFrame = frame
+    disc.Anchored = true
+    disc.CanCollide = false
+    disc.CanTouch = false
+    disc.Material = Enum.Material.ForceField
+    disc.Color = color
+    disc.Transparency = 0.3
+    disc.Parent = model
+
+    local glow = Instance.new("PointLight")
+    glow.Color = color
+    glow.Brightness = 2.5
+    glow.Range = 18
+    glow.Parent = disc
+
+    for i = 1, 32 do
+        local angle = (i / 32) * math.pi * 2
+        local p = position + right * (math.cos(angle) * 5.05) + up * (math.sin(angle) * 5.05)
+        local bead = Instance.new("Part")
+        bead.Name = "PortalRing"
+        bead.Shape = Enum.PartType.Ball
+        bead.Size = Vector3.new(0.85, 0.85, 0.85)
+        bead.Position = p
+        bead.Anchored = true
+        bead.CanCollide = false
+        bead.CanTouch = false
+        bead.Material = Enum.Material.Neon
+        bead.Color = color
+        bead.Parent = model
+    end
+
+    local inner = Instance.new("Part")
+    inner.Name = "PortalInnerRing"
+    inner.Shape = Enum.PartType.Cylinder
+    inner.Size = Vector3.new(0.12, 8.5, 8.5)
+    inner.CFrame = frame
+    inner.Anchored = true
+    inner.CanCollide = false
+    inner.CanTouch = false
+    inner.Material = Enum.Material.Neon
+    inner.Color = Color3.fromRGB(235, 250, 255)
+    inner.Transparency = 0.18
+    inner.Parent = model
+
+    return {model = model, position = position, normal = normal, right = right, up = up}
+end
+
+local function firePortalGun()
+    local camera = Workspace.CurrentCamera
+    if not camera then notify("Cámara no disponible"); return end
+    local character = LocalPlayer.Character
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {character}
+    params.IgnoreWater = true
+    local origin = camera.CFrame.Position
+    local result = Workspace:Raycast(origin, camera.CFrame.LookVector * 500, params)
+    if not result then notify("No alcanzó ninguna superficie"); return end
+
+    if #portalPair == 2 then clearPortals() end
+    local color = #portalPair == 0 and Color3.fromRGB(40, 220, 255) or Color3.fromRGB(190, 75, 255)
+    local portal = makePortal(result.Position + result.Normal * 0.18, result.Normal, color)
+    table.insert(portalPair, portal)
+    if #portalPair == 1 then
+        notify("Portal azul abierto. Dispara otra vez al lugar de salida.")
+    else
+        notify("¡Pareja de portales conectada! Cruza cualquiera para salir por el otro.")
+    end
+end
+
+local function givePortalGun()
+    local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+    if not backpack then notify("Mochila no disponible"); return end
+    if portalGun and portalGun.Parent then
+        notify("La pistola portal ya está en tu inventario")
+        return
+    end
+    local tool = Instance.new("Tool")
+    tool.Name = "Pistola Portal"
+    tool.ToolTip = "Dispara dos veces: entrada y salida"
+    tool.RequiresHandle = true
+    tool.CanBeDropped = false
+
+    local handle = Instance.new("Part")
+    handle.Name = "Handle"
+    handle.Size = Vector3.new(0.45, 0.55, 1.65)
+    handle.Material = Enum.Material.Metal
+    handle.Color = Color3.fromRGB(30, 34, 48)
+    handle.CanCollide = false
+    handle.Parent = tool
+
+    local barrel = Instance.new("Part")
+    barrel.Name = "Muzzle"
+    barrel.Size = Vector3.new(0.58, 0.58, 0.85)
+    barrel.Material = Enum.Material.Neon
+    barrel.Color = Color3.fromRGB(45, 220, 255)
+    barrel.CanCollide = false
+    barrel.Massless = true
+    barrel.CFrame = handle.CFrame * CFrame.new(0, 0.05, -1.05)
+    barrel.Parent = tool
+    local weld = Instance.new("WeldConstraint")
+    weld.Part0 = handle
+    weld.Part1 = barrel
+    weld.Parent = handle
+
+    tool.Grip = CFrame.new(0, -0.25, -0.25) * CFrame.Angles(math.rad(-90), 0, 0)
+    tool.Parent = backpack
+    portalGun = tool
+    conn(tool.Activated, firePortalGun)
+    notify("Pistola Portal añadida. Equípala y dispara dos veces.")
+end
+
+button("OBTENER PISTOLA PORTAL", 1195, Color3.fromRGB(35, 125, 155), givePortalGun)
+
 local restoreButton = button("GRÁFICOS MÍNIMOS", 560, Color3.fromRGB(80, 80, 95), function()
     local ok = pcall(function()
         settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
@@ -1033,6 +1175,26 @@ conn(RunService.RenderStepped, function(dt)
             end
         end
     end
+
+    if #portalPair == 2 and os.clock() >= portalCooldown then
+        local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        if root then
+            for i = 1, 2 do
+                local entry = portalPair[i]
+                local exitPortal = portalPair[i == 1 and 2 or 1]
+                local offset = root.Position - entry.position
+                local depth = offset:Dot(entry.normal)
+                local planar = offset - entry.normal * depth
+                if math.abs(depth) < 2.3 and planar.Magnitude < 4.1 then
+                    local destination = exitPortal.position + exitPortal.normal * 5
+                    root.CFrame = CFrame.lookAt(destination, destination + exitPortal.normal)
+                    root.AssemblyLinearVelocity = Vector3.zero
+                    portalCooldown = os.clock() + 1.4
+                    break
+                end
+            end
+        end
+    end
     smooth += (dt - smooth) * 0.15
     elapsed += dt
     if elapsed >= 0.3 then
@@ -1057,6 +1219,8 @@ local function cleanup()
     if flightEnabled then stopFlight() end
     spinningVehicle = nil
     spinRemaining = 0
+    clearPortals()
+    if portalGun then portalGun:Destroy(); portalGun = nil end
     turboEnabled = false
     restoreTurboSeat(turboSeat)
     turboSeat = nil
@@ -1076,4 +1240,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN HUB] v5.0 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN HUB] v7.0 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
