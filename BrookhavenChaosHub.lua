@@ -1,4 +1,4 @@
--- BROOKHAVEN PRIME KAL-EL v8.6
+-- BROOKHAVEN PRIME KAL-EL v8.7
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -77,6 +77,22 @@ local mainGradient = Instance.new("UIGradient", main)
 mainGradient.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, Color3.fromRGB(27, 27, 29)), ColorSequenceKeypoint.new(1, Color3.fromRGB(5, 5, 6))})
 mainGradient.Rotation = 35
 
+-- Transparencia ajustable del fondo; los textos y botones conservan su opacidad.
+local panelTransparencyLevels = {0.18, 0.28, 0.40}
+local panelTransparencyIndex = 2
+main.BackgroundTransparency = panelTransparencyLevels[panelTransparencyIndex]
+
+local transparencyButton = Instance.new("TextButton")
+transparencyButton.Size = UDim2.fromOffset(30, 26)
+transparencyButton.Position = UDim2.new(1, -76, 0, 7)
+transparencyButton.Text = "◐"
+transparencyButton.TextColor3 = Color3.new(1, 1, 1)
+transparencyButton.BackgroundColor3 = Color3.fromRGB(55, 56, 68)
+transparencyButton.Font = Enum.Font.GothamBold
+transparencyButton.TextSize = 16
+transparencyButton.Parent = main
+Instance.new("UICorner", transparencyButton).CornerRadius = UDim.new(0, 6)
+
 local content
 
 local function label(text, y, h, size)
@@ -93,7 +109,8 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.6", 7, 28, 16)
+local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.7", 7, 28, 16)
+title.Size = UDim2.new(1, -112, 0, 28)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(230, 204, 145)
 local minimize = Instance.new("TextButton")
@@ -106,6 +123,12 @@ minimize.Font = Enum.Font.GothamBold
 minimize.TextSize = 16
 minimize.Parent = main
 Instance.new("UICorner", minimize).CornerRadius = UDim.new(0, 6)
+conn(transparencyButton.Activated, function()
+    panelTransparencyIndex = panelTransparencyIndex % #panelTransparencyLevels + 1
+    main.BackgroundTransparency = panelTransparencyLevels[panelTransparencyIndex]
+    local percent = math.floor((1 - panelTransparencyLevels[panelTransparencyIndex]) * 100 + 0.5)
+    notify("Fondo del panel: " .. percent .. "% opaco")
+end)
 
 content = Instance.new("ScrollingFrame")
 content.Name = "HubContent"
@@ -1266,4 +1289,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN PRIME KAL-EL] v8.6 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN PRIME KAL-EL] v8.7 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
