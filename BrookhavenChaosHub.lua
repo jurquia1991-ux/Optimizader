@@ -1,4 +1,4 @@
--- BROOKHAVEN PRIME KAL-EL v8.8.2
+-- BROOKHAVEN PRIME KAL-EL v8.8.3
 -- Vehicle systems use physical forces and require local network ownership
 -- for movement to replicate to other players. Server authority can still reject it.
 
@@ -110,7 +110,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.8.2", 7, 28, 16)
+local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.8.3", 7, 28, 16)
 title.Size = UDim2.new(1, -112, 0, 28)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(230, 204, 145)
@@ -453,7 +453,7 @@ local function findMyVehicleSeat()
 end
 
 local lastDrivenVehicle
-local function hasLocalNetworkOwnership(root)
+local function hasLocalNetworkOwnership(root, allowDriverFallback)
     if not root or not root.Parent then
         return false, "No se encontró el conjunto físico del vehículo"
     end
@@ -461,7 +461,16 @@ local function hasLocalNetworkOwnership(root)
         return root:GetNetworkOwner()
     end)
     if not ok then
-        return false, "Roblox no permitió comprobar la propiedad de red"
+        -- Some client contexts do not expose GetNetworkOwner. For a seated driver,
+        -- automatic ownership normally follows the nearby character; remote mode
+        -- does not use this fallback because the driver has exited the vehicle.
+        if allowDriverFallback then
+            local localSeat = findMyVehicleSeat()
+            if localSeat and (localSeat.AssemblyRootPart or localSeat) == root then
+                return true
+            end
+        end
+        return false, "No se pudo verificar la propiedad de red de este vehículo"
     end
     if owner ~= LocalPlayer then
         return false, "Tu cliente no tiene la propiedad de red; no se activó para evitar movimiento solo local"
@@ -644,7 +653,7 @@ local function startDriving(mode)
         notify("El conjunto del coche está anclado")
         return
     end
-    local owns, reason = hasLocalNetworkOwnership(root)
+    local owns, reason = hasLocalNetworkOwnership(root, true)
     if not owns then notify(reason); return end
     if drivingMode then stopDriving() end
     if vehicleFlight then stopVehicleFlight("Vuelo detenido para iniciar piloto automático") end
@@ -1097,7 +1106,7 @@ local function startVehicleFlight()
         notify("Este vehículo está anclado y no puede recibir fuerzas de vuelo")
         return false
     end
-    local owns, reason = hasLocalNetworkOwnership(root)
+    local owns, reason = hasLocalNetworkOwnership(root, true)
     if not owns then notify(reason); return false end
     local ok, err = pcall(function()
         vehicleFlightVelocity = Instance.new("BodyVelocity")
@@ -1251,7 +1260,7 @@ local function startRemoteDrive()
         notify("El vehículo está anclado")
         return
     end
-    local owns, reason = hasLocalNetworkOwnership(root)
+    local owns, reason = hasLocalNetworkOwnership(root, true)
     if not owns then
         notify(reason)
         return
@@ -1330,7 +1339,7 @@ local function setVehicleMode(modeIndex)
         notify("Siéntate en el asiento del conductor para cambiar de modo")
         return false
     end
-    local owns, reason = hasLocalNetworkOwnership(root)
+    local owns, reason = hasLocalNetworkOwnership(root, true)
     if not owns then notify(reason); return false end
     if vehicleModeSeat ~= seat then
         restoreVehicleMode()
@@ -1425,7 +1434,7 @@ local function startVehicleRescue()
     end
     local root = vehicleSeat.AssemblyRootPart or vehicleSeat
     if root.Anchored then notify("El vehículo está anclado"); return end
-    local owns, reason = hasLocalNetworkOwnership(root)
+    local owns, reason = hasLocalNetworkOwnership(root, true)
     if not owns then notify(reason); return end
     local look = root.CFrame.LookVector
     local flatLook = Vector3.new(look.X, 0, look.Z)
@@ -1614,7 +1623,7 @@ conn(RunService.RenderStepped, function(dt)
         if not seat or not root or root ~= autoDriveRoot or not autoDriveModel or not autoDriveModel.Parent or not targetRoot then
             stopDriving("Piloto automático detenido: vehículo u objetivo no disponible")
         else
-            local owns = hasLocalNetworkOwnership(root)
+            local owns = hasLocalNetworkOwnership(root, true)
             if not owns then
                 stopDriving("Se perdió la propiedad de red; piloto automático detenido")
             else
@@ -1838,4 +1847,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN PRIME KAL-EL] v8.8.2 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN PRIME KAL-EL] v8.8.3 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
