@@ -706,13 +706,13 @@ table.insert(optimizerRestorers, function()
     if qualityOriginal ~= nil then pcall(function() settings().Rendering.QualityLevel = qualityOriginal end) end
     if meshDetailOriginal ~= nil then pcall(function() settings().Rendering.MeshPartDetailLevel = meshDetailOriginal end) end
 end)
-local renderPreset = 1
+local renderPreset = 0
 local renderLevels = {
     {quality = Enum.QualityLevel.Level01, label = "BAJA"},
     {quality = Enum.QualityLevel.Level05, label = "MEDIA"},
     {quality = Enum.QualityLevel.Level10, label = "ALTA"}
 }
-local qualityButton = button("RENDER / CALIDAD: BAJA", 983, Color3.fromRGB(95, 78, 42), function()
+local qualityButton = button("RENDER / CALIDAD: ACTUAL", 983, Color3.fromRGB(95, 78, 42), function()
     if qualityOriginal == nil then
         pcall(function()
             qualityOriginal = settings().Rendering.QualityLevel
