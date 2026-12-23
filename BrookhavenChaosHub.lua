@@ -1,4 +1,4 @@
--- BROOKHAVEN PRIME KAL-EL v8.9.2
+-- BROOKHAVEN PRIME KAL-EL v8.9.3
 -- Vehicle systems use physical forces and require local network ownership
 -- for movement to replicate to other players. Server authority can still reject it.
 
@@ -129,7 +129,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.9.2", 7, 28, 16)
+local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.9.3", 7, 28, 16)
 title.Size = UDim2.new(1, -112, 0, 28)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(230, 204, 145)
@@ -159,7 +159,7 @@ content.BorderSizePixel = 0
 content.ScrollBarThickness = 5
 content.ScrollBarImageColor3 = Color3.fromRGB(165, 105, 235)
 content.ScrollingDirection = Enum.ScrollingDirection.Y
-content.CanvasSize = UDim2.fromOffset(0, 1690)
+content.CanvasSize = UDim2.fromOffset(0, 1740)
 content.Active = true
 content.Parent = main
 
@@ -1708,6 +1708,233 @@ sprintButton = button("SPRINT TÁCTICO: OFF", 1650, Color3.fromRGB(65, 90, 115),
     setSprintEnabled(not sprintEnabled)
 end)
 
+-- CANOA CELESTIAL: mueve únicamente el vehículo ocupado por el jugador local.
+local canoeSequenceActive = false
+local canoeSequenceToken = 0
+local canoeSequenceButton
+
+local function getCanoeNamePriority(name)
+    local lower = string.lower(name)
+    if string.find(lower, "canoe", 1, true) or string.find(lower, "canoa", 1, true) then
+        return 1
+    elseif string.find(lower, "rowboat", 1, true) or string.find(lower, "kayak", 1, true)
+        or string.find(lower, "raft", 1, true) then
+        return 2
+    elseif string.find(lower, "boat", 1, true) then
+        return 3
+    end
+    return nil
+end
+
+local function findAvailableCanoe(myHumanoid)
+    local candidates = {}
+    local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("Model") then
+            local priority = getCanoeNamePriority(obj.Name)
+            if priority then
+                local seat = obj:FindFirstChildWhichIsA("VehicleSeat", true)
+                    or obj:FindFirstChildWhichIsA("Seat", true)
+                local rootPart = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+                if seat and rootPart and (not seat.Occupant or seat.Occupant == myHumanoid) then
+                    local distance = myRoot and (rootPart.Position - myRoot.Position).Magnitude or math.huge
+                    table.insert(candidates, {
+                        model = obj,
+                        seat = seat,
+                        priority = priority,
+                        distance = distance
+                    })
+                end
+            end
+        end
+    end
+    table.sort(candidates, function(a, b)
+        if a.priority == b.priority then return a.distance < b.distance end
+        return a.priority < b.priority
+    end)
+    return candidates[1]
+end
+
+local function findHighestMapSurface(excludedModel)
+    local bestPart, bestTop = nil, -math.huge
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("BasePart") and obj.Anchored and obj.CanCollide
+            and obj.Size.X >= 10 and obj.Size.Z >= 10
+            and obj.Size.X <= 800 and obj.Size.Z <= 800 and obj.Size.Y <= 45
+            and obj.Position.Y < 2500
+            and not (excludedModel and obj:IsDescendantOf(excludedModel)) then
+            local belongsToCharacter = false
+            local ancestor = obj.Parent
+            while ancestor and ancestor ~= Workspace do
+                if ancestor:IsA("Model") and ancestor:FindFirstChildOfClass("Humanoid") then
+                    belongsToCharacter = true
+                    break
+                end
+                ancestor = ancestor.Parent
+            end
+            if not belongsToCharacter then
+                local topY = obj.Position.Y + obj.Size.Y * 0.5
+                if topY > bestTop then
+                    bestPart, bestTop = obj, topY
+                end
+            end
+        end
+    end
+    if not bestPart then return nil end
+    local point = bestPart.CFrame:PointToWorldSpace(Vector3.new(0, bestPart.Size.Y * 0.5 + 12, 0))
+    return point
+end
+
+local function stopCanoeSequence(message)
+    canoeSequenceActive = false
+    canoeSequenceToken += 1
+    if canoeSequenceButton then
+        canoeSequenceButton.Text = "CANOA CELESTIAL: INICIAR"
+        canoeSequenceButton.BackgroundColor3 = Color3.fromRGB(55, 105, 145)
+    end
+    if message then notify(message) end
+end
+
+canoeSequenceButton = button("CANOA CELESTIAL: INICIAR", 1685, Color3.fromRGB(55, 105, 145), function()
+    if canoeSequenceActive then
+        stopCanoeSequence("Secuencia detenida")
+        return
+    end
+    if not selected or not selected.Parent then
+        notify("Selecciona primero un jugador")
+        return
+    end
+
+    local targetPlayer = selected
+    local myCharacter = LocalPlayer.Character
+    local myHumanoid = myCharacter and myCharacter:FindFirstChildOfClass("Humanoid")
+    local myRoot = myCharacter and myCharacter:FindFirstChild("HumanoidRootPart")
+    if not myCharacter or not myHumanoid or not myRoot or myHumanoid.Health <= 0 then
+        notify("Tu personaje no está disponible")
+        return
+    end
+
+    local candidate = findAvailableCanoe(myHumanoid)
+    if not candidate then
+        notify("No encontré una canoa libre en el mapa; primero debe estar disponible")
+        return
+    end
+
+    canoeSequenceActive = true
+    canoeSequenceToken += 1
+    local token = canoeSequenceToken
+    canoeSequenceButton.Text = "DETENER CANOA CELESTIAL"
+    canoeSequenceButton.BackgroundColor3 = Color3.fromRGB(165, 75, 65)
+
+    task.spawn(function()
+        local function stillRunning()
+            return alive and canoeSequenceActive and token == canoeSequenceToken
+        end
+        local function finish(message)
+            if token == canoeSequenceToken then
+                canoeSequenceActive = false
+                canoeSequenceButton.Text = "CANOA CELESTIAL: INICIAR"
+                canoeSequenceButton.BackgroundColor3 = Color3.fromRGB(55, 105, 145)
+                if message then notify(message) end
+            end
+        end
+
+        local canoe = candidate.model
+        local seat = candidate.seat
+        if not canoe.Parent or not seat.Parent then
+            finish("La canoa ya no está disponible")
+            return
+        end
+
+        notify("Paso 1/4: acercándote a la canoa...")
+        local seatedOk = pcall(function()
+            myCharacter:PivotTo(seat.CFrame * CFrame.new(0, 3.5, 0))
+            myHumanoid.Sit = false
+            task.wait(0.15)
+            seat:Sit(myHumanoid)
+        end)
+        if not seatedOk then
+            finish("No se pudo subir a esa canoa")
+            return
+        end
+
+        local seatDeadline = os.clock() + 4
+        while stillRunning() and os.clock() < seatDeadline and myHumanoid.SeatPart ~= seat do
+            task.wait(0.1)
+        end
+        if not stillRunning() then return end
+        if myHumanoid.SeatPart ~= seat then
+            finish("Llegaste a la canoa, pero no se pudo confirmar que subiste")
+            return
+        end
+
+        local vehicle = seat:FindFirstAncestorOfClass("Model")
+        local vehicleRoot = seat.AssemblyRootPart or seat
+        if not vehicle or not vehicleRoot or vehicleRoot.Anchored then
+            finish("La canoa no tiene una estructura física que se pueda mover")
+            return
+        end
+
+        local ownsVehicle, ownershipReason = hasLocalNetworkOwnership(vehicleRoot, true, true)
+        if not ownsVehicle then
+            finish(ownershipReason or "El servidor controla esta canoa; no se movió")
+            return
+        end
+
+        local targetRoot = targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+        if not targetPlayer.Parent or not targetRoot then
+            finish("El jugador seleccionado ya no está disponible")
+            return
+        end
+
+        local highestPoint = findHighestMapSurface(vehicle)
+        if not highestPoint then
+            finish("No encontré una superficie elevada y segura en el mapa")
+            return
+        end
+
+        local function moveVehicleTo(destination)
+            if not stillRunning() or not vehicle.Parent then return false end
+            local pivot = vehicle:GetPivot()
+            local destinationCFrame = CFrame.new(destination) * pivot.Rotation
+            local ok = pcall(function()
+                vehicle:PivotTo(destinationCFrame)
+                for _, item in ipairs(vehicle:GetDescendants()) do
+                    if item:IsA("BasePart") then
+                        item.AssemblyLinearVelocity = Vector3.zero
+                        item.AssemblyAngularVelocity = Vector3.zero
+                    end
+                end
+            end)
+            return ok
+        end
+
+        notify("Paso 2/4: canoa ocupada. Acercándote al jugador seleccionado...")
+        targetRoot = targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+        if not targetRoot then
+            finish("El jugador seleccionado ya no tiene personaje")
+            return
+        end
+        local nearTarget = (targetRoot.CFrame * CFrame.new(0, 6, 14)).Position
+        if not moveVehicleTo(nearTarget) then
+            finish("No se pudo mover la canoa hasta el punto de encuentro")
+            return
+        end
+        task.wait(0.35)
+        if not stillRunning() then return end
+
+        notify("Paso 3/4: subiendo a la zona más alta del mapa...")
+        if not moveVehicleTo(highestPoint) then
+            finish("No se pudo completar el ascenso")
+            return
+        end
+        task.wait(0.35)
+        if not stillRunning() then return end
+
+        finish("Paso 4/4: secuencia completada. Solo se movió tu canoa/personaje; el servidor puede rechazar cambios locales.")
+    end)
+end)
+
 -- Compact panel with a native touch-scroll area for all controls.
 
 -- Se eliminó el botón gráfico duplicado que se superponía con los controles de cámara.
@@ -2044,6 +2271,8 @@ end)
 local function cleanup()
     if not alive then return end
     alive = false
+    canoeSequenceActive = false
+    canoeSequenceToken += 1
     following = false
     if freeCamera then stopFreeCamera() end
     if jumpBoostEnabled then setJumpBoostEnabled(false) end
@@ -2081,4 +2310,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN PRIME KAL-EL] v8.9.2 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN PRIME KAL-EL] v8.9.3 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
