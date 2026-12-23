@@ -1,4 +1,4 @@
--- BROOKHAVEN CHAOS HUB v7.1
+-- BROOKHAVEN CHAOS HUB v7.2
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -17,8 +17,6 @@ if old then old:Destroy() end
 local alive, minimized = true, false
 local selected, highlight = nil, nil
 local following = false
-local mirrorFollowing = false
-local mirrorButton
 local orbitAngle = 0
 local followButton
 local drivingMode = nil -- "goto" or "escort"
@@ -95,7 +93,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN CHAOS  •  v7.1", 7, 28, 16)
+local title = label("BROOKHAVEN CHAOS  •  v7.2", 7, 28, 16)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(105, 210, 255)
 local minimize = Instance.new("TextButton")
@@ -162,8 +160,6 @@ local function selectPlayer(p)
             followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155)
         end
     end
-    mirrorFollowing = false
-    if mirrorButton then mirrorButton.Text = "PERSECUCIÓN ESPEJO: OFF"; mirrorButton.BackgroundColor3 = Color3.fromRGB(55, 105, 145) end
     selected = p
     selectedText.Text = "Objetivo: " .. p.DisplayName .. " (@" .. p.Name .. ")"
     clearHighlight()
@@ -281,26 +277,6 @@ followButton = button("ÓRBITA LOCA: OFF", 286, Color3.fromRGB(115, 70, 155), fu
     followButton.Text = "DETENER ÓRBITA"
     followButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
     notify("Siguiendo a " .. selected.DisplayName)
-end)
-
-mirrorButton = button("PERSECUCIÓN ESPEJO: OFF", 321, Color3.fromRGB(55, 105, 145), function()
-    if mirrorFollowing then
-        mirrorFollowing = false
-        mirrorButton.Text = "PERSECUCIÓN ESPEJO: OFF"
-        mirrorButton.BackgroundColor3 = Color3.fromRGB(55, 105, 145)
-        notify("Persecución espejo desactivada")
-        return
-    end
-    if not selected or not selected.Parent then notify("Selecciona primero un jugador"); return end
-    if not selected.Character or not selected.Character:FindFirstChild("HumanoidRootPart") then
-        notify("El objetivo no tiene personaje disponible"); return
-    end
-    if following then stopFollowing("Órbita detenida para iniciar persecución espejo") end
-    if drivingMode then stopDriving("Conducción detenida para iniciar persecución espejo") end
-    mirrorFollowing = true
-    mirrorButton.Text = "DETENER PERSECUCIÓN ESPEJO"
-    mirrorButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
-    notify("Copiando posición y dirección de " .. selected.DisplayName)
 end)
 
 button("SALTO DE ESCAPE", 356, Color3.fromRGB(35, 125, 95), function()
@@ -500,8 +476,6 @@ spinButton = button("GIRO 360°: OFF", 496, Color3.fromRGB(150, 85, 45), functio
     end
     if drivingMode then stopDriving("Conducción detenida para hacer el giro") end
     following = false
-    mirrorFollowing = false
-    if mirrorButton then mirrorButton.Text = "PERSECUCIÓN ESPEJO: OFF"; mirrorButton.BackgroundColor3 = Color3.fromRGB(55, 105, 145) end
     if followButton then
         followButton.Text = "ÓRBITA LOCA: OFF"
         followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155)
@@ -831,147 +805,6 @@ conn(UIS.InputEnded, function(input)
 end)
 
 
--- PISTOLA DE PORTALES: dos disparos crean una pareja de portales locales.
--- Solo afecta al cliente que ejecuta el script; el servidor puede corregir el teletransporte.
-local portalGun
-local portalPair = {}
-local portalCooldown = 0
-local function clearPortals()
-    for _, portal in ipairs(portalPair) do
-        if portal.model then portal.model:Destroy() end
-    end
-    portalPair = {}
-end
-
-local function makePortal(position, normal, color)
-    local model = Instance.new("Model")
-    model.Name = "ChaosPortal"
-    model.Parent = Workspace
-
-    local up = Vector3.new(0, 1, 0)
-    if math.abs(normal:Dot(up)) > 0.95 then up = Vector3.new(1, 0, 0) end
-    local right = up:Cross(normal).Unit
-    up = normal:Cross(right).Unit
-    local frame = CFrame.fromMatrix(position, normal, right, up)
-
-    local disc = Instance.new("Part")
-    disc.Name = "PortalSurface"
-    disc.Shape = Enum.PartType.Cylinder
-    disc.Size = Vector3.new(0.22, 9.2, 9.2)
-    disc.CFrame = frame
-    disc.Anchored = true
-    disc.CanCollide = false
-    disc.CanTouch = false
-    disc.Material = Enum.Material.ForceField
-    disc.Color = color
-    disc.Transparency = 0.3
-    disc.Parent = model
-
-    local glow = Instance.new("PointLight")
-    glow.Color = color
-    glow.Brightness = 2.5
-    glow.Range = 18
-    glow.Parent = disc
-
-    for i = 1, 32 do
-        local angle = (i / 32) * math.pi * 2
-        local p = position + right * (math.cos(angle) * 5.05) + up * (math.sin(angle) * 5.05)
-        local bead = Instance.new("Part")
-        bead.Name = "PortalRing"
-        bead.Shape = Enum.PartType.Ball
-        bead.Size = Vector3.new(0.85, 0.85, 0.85)
-        bead.Position = p
-        bead.Anchored = true
-        bead.CanCollide = false
-        bead.CanTouch = false
-        bead.Material = Enum.Material.Neon
-        bead.Color = color
-        bead.Parent = model
-    end
-
-    local inner = Instance.new("Part")
-    inner.Name = "PortalInnerRing"
-    inner.Shape = Enum.PartType.Cylinder
-    inner.Size = Vector3.new(0.12, 8.5, 8.5)
-    inner.CFrame = frame
-    inner.Anchored = true
-    inner.CanCollide = false
-    inner.CanTouch = false
-    inner.Material = Enum.Material.Neon
-    inner.Color = Color3.fromRGB(235, 250, 255)
-    inner.Transparency = 0.18
-    inner.Parent = model
-
-    return {model = model, position = position, normal = normal, right = right, up = up}
-end
-
-local function firePortalGun()
-    local camera = Workspace.CurrentCamera
-    if not camera then notify("Cámara no disponible"); return end
-    local character = LocalPlayer.Character
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = {character}
-    params.IgnoreWater = true
-    local origin = camera.CFrame.Position
-    local result = Workspace:Raycast(origin, camera.CFrame.LookVector * 500, params)
-    if not result then notify("No alcanzó ninguna superficie"); return end
-
-    if #portalPair == 2 then clearPortals() end
-    local color = #portalPair == 0 and Color3.fromRGB(40, 220, 255) or Color3.fromRGB(190, 75, 255)
-    local portal = makePortal(result.Position + result.Normal * 0.18, result.Normal, color)
-    table.insert(portalPair, portal)
-    if #portalPair == 1 then
-        notify("Portal azul abierto. Dispara otra vez al lugar de salida.")
-    else
-        notify("¡Pareja de portales conectada! Cruza cualquiera para salir por el otro.")
-    end
-end
-
-local function givePortalGun()
-    local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
-    if not backpack then notify("Mochila no disponible"); return end
-    if portalGun and portalGun.Parent then
-        notify("La pistola portal ya está en tu inventario")
-        return
-    end
-    local tool = Instance.new("Tool")
-    tool.Name = "Pistola Portal"
-    tool.ToolTip = "Dispara dos veces: entrada y salida"
-    tool.RequiresHandle = true
-    tool.CanBeDropped = false
-
-    local handle = Instance.new("Part")
-    handle.Name = "Handle"
-    handle.Size = Vector3.new(0.45, 0.55, 1.65)
-    handle.Material = Enum.Material.Metal
-    handle.Color = Color3.fromRGB(30, 34, 48)
-    handle.CanCollide = false
-    handle.Parent = tool
-
-    local barrel = Instance.new("Part")
-    barrel.Name = "Muzzle"
-    barrel.Size = Vector3.new(0.58, 0.58, 0.85)
-    barrel.Material = Enum.Material.Neon
-    barrel.Color = Color3.fromRGB(45, 220, 255)
-    barrel.CanCollide = false
-    barrel.Massless = true
-    barrel.CFrame = handle.CFrame * CFrame.new(0, 0.05, -1.05)
-    barrel.Parent = tool
-    local weld = Instance.new("WeldConstraint")
-    weld.Part0 = handle
-    weld.Part1 = barrel
-    weld.Parent = handle
-
-    tool.Grip = CFrame.new(0, -0.25, -0.25) * CFrame.Angles(math.rad(-90), 0, 0)
-    tool.Parent = backpack
-    portalGun = tool
-    conn(tool.Activated, firePortalGun)
-    notify("Pistola Portal añadida. Equípala y dispara dos veces.")
-end
-
-button("OBTENER PISTOLA PORTAL", 1195, Color3.fromRGB(35, 125, 155), givePortalGun)
-
 local restoreButton = button("GRÁFICOS MÍNIMOS", 560, Color3.fromRGB(80, 80, 95), function()
     local ok = pcall(function()
         settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
@@ -1136,21 +969,6 @@ conn(RunService.RenderStepped, function(dt)
             end
         end
     end
-    if mirrorFollowing then
-        local targetChar = selected and selected.Character
-        local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
-        local myChar = LocalPlayer.Character
-        if targetRoot and myChar and myChar:FindFirstChild("HumanoidRootPart") then
-            local seat = findMyVehicleSeat()
-            local mover = (seat and seat:FindFirstAncestorOfClass("Model")) or myChar
-            local offset = mover == myChar and 4 or 9
-            pcall(function() mover:PivotTo(targetRoot.CFrame * CFrame.new(0, 0, offset)) end)
-        else
-            mirrorFollowing = false
-            if mirrorButton then mirrorButton.Text = "PERSECUCIÓN ESPEJO: OFF"; mirrorButton.BackgroundColor3 = Color3.fromRGB(55, 105, 145) end
-            notify("Persecución espejo pausada: personaje no disponible")
-        end
-    end
     if following then
         local targetChar = selected and selected.Character
         local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
@@ -1176,74 +994,6 @@ conn(RunService.RenderStepped, function(dt)
         end
     end
 
-    if #portalPair == 2 and os.clock() >= portalCooldown then
-        local character = LocalPlayer.Character
-        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-        local root = character and character:FindFirstChild("HumanoidRootPart")
-        local seat = humanoid and findMyVehicleSeat()
-        local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
-        local traveller = vehicle or character
-        local boundsCF, boundsSize
-        if vehicle then
-            local ok, cf, size = pcall(function() return vehicle:GetBoundingBox() end)
-            if ok then boundsCF, boundsSize = cf, size end
-        elseif root then
-            boundsCF, boundsSize = root.CFrame, Vector3.new(2, 5, 2)
-        end
-
-        if traveller and boundsCF and boundsSize then
-            for i = 1, 2 do
-                local entry = portalPair[i]
-                local exitPortal = portalPair[i == 1 and 2 or 1]
-                local offset = boundsCF.Position - entry.position
-                local depth = offset:Dot(entry.normal)
-                local planar = offset - entry.normal * depth
-                local projectedHalfWidth = 0.5 * (
-                    boundsSize.X * math.abs(boundsCF.RightVector:Dot(entry.right)) +
-                    boundsSize.Y * math.abs(boundsCF.UpVector:Dot(entry.right)) +
-                    boundsSize.Z * math.abs(boundsCF.LookVector:Dot(entry.right))
-                )
-                local projectedHalfHeight = 0.5 * (
-                    boundsSize.X * math.abs(boundsCF.RightVector:Dot(entry.up)) +
-                    boundsSize.Y * math.abs(boundsCF.UpVector:Dot(entry.up)) +
-                    boundsSize.Z * math.abs(boundsCF.LookVector:Dot(entry.up))
-                )
-                local projectedHalfDepth = 0.5 * (
-                    boundsSize.X * math.abs(boundsCF.RightVector:Dot(entry.normal)) +
-                    boundsSize.Y * math.abs(boundsCF.UpVector:Dot(entry.normal)) +
-                    boundsSize.Z * math.abs(boundsCF.LookVector:Dot(entry.normal))
-                )
-                local fitsPortal = planar.Magnitude + math.max(projectedHalfWidth, projectedHalfHeight) < 4.35
-                local nearPlane = math.abs(depth) < math.max(1.5, projectedHalfDepth + 0.5)
-
-                if fitsPortal and nearPlane then
-                    local entryFrame = CFrame.fromMatrix(entry.position, entry.right, entry.up, entry.normal)
-                    local exitFrame = CFrame.fromMatrix(exitPortal.position, exitPortal.right, exitPortal.up, exitPortal.normal)
-                    local transfer = CFrame.new(exitPortal.normal * 5) * exitFrame * CFrame.Angles(0, math.pi, 0) * entryFrame:Inverse()
-                    local destinationPivot = transfer * traveller:GetPivot()
-                    pcall(function() traveller:PivotTo(destinationPivot) end)
-
-                    if vehicle then
-                        for _, part in ipairs(vehicle:GetDescendants()) do
-                            if part:IsA("BasePart") then
-                                pcall(function()
-                                    part.AssemblyLinearVelocity = Vector3.zero
-                                    part.AssemblyAngularVelocity = Vector3.zero
-                                end)
-                            end
-                        end
-                        notify("Vehículo enviado al otro portal; pasajeros pueden viajar con él si el juego replica el asiento.")
-                    elseif root then
-                        root.AssemblyLinearVelocity = Vector3.zero
-                        root.AssemblyAngularVelocity = Vector3.zero
-                        notify("Has cruzado al otro portal.")
-                    end
-                    portalCooldown = os.clock() + 1.4
-                    break
-                end
-            end
-        end
-    end
     smooth += (dt - smooth) * 0.15
     elapsed += dt
     if elapsed >= 0.3 then
@@ -1268,8 +1018,6 @@ local function cleanup()
     if flightEnabled then stopFlight() end
     spinningVehicle = nil
     spinRemaining = 0
-    clearPortals()
-    if portalGun then portalGun:Destroy(); portalGun = nil end
     turboEnabled = false
     restoreTurboSeat(turboSeat)
     turboSeat = nil
@@ -1289,4 +1037,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN HUB] v7.1 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN HUB] v7.2 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
