@@ -1,4 +1,4 @@
--- BROOKHAVEN CHAOS HUB v4.0
+-- BROOKHAVEN CHAOS HUB v5.0
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -93,7 +93,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN CHAOS  •  v4.0", 7, 28, 16)
+local title = label("BROOKHAVEN CHAOS  •  v5.0", 7, 28, 16)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(105, 210, 255)
 local minimize = Instance.new("TextButton")
@@ -789,6 +789,64 @@ flightMoveButton("DERECHA →", 10 + (main.AbsoluteSize.X / 2) - 15, 1124, "Righ
 flightMoveButton("SUBIR", 10, 1158, "Up")
 flightMoveButton("BAJAR", 10 + (main.AbsoluteSize.X / 2) - 15, 1158, "Down")
 
+-- IMÁN DE VEHÍCULOS: atrae solamente vehículos desocupados cercanos.
+-- Es una simulación local; Brookhaven puede corregir el movimiento desde el servidor.
+local magnetEnabled = false
+local magnetButton
+local magnetConnection
+local magnetAccumulator = 0
+local function stopVehicleMagnet(message)
+    magnetEnabled = false
+    if magnetConnection then magnetConnection:Disconnect(); magnetConnection = nil end
+    if magnetButton then
+        magnetButton.Text = "IMÁN DE VEHÍCULOS: OFF"
+        magnetButton.BackgroundColor3 = Color3.fromRGB(45, 105, 150)
+    end
+    if message then notify(message) end
+end
+
+magnetButton = button("IMÁN DE VEHÍCULOS: OFF", 1194, Color3.fromRGB(45, 105, 150), function()
+    if magnetEnabled then
+        stopVehicleMagnet("Imán de vehículos desactivado")
+        return
+    end
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not root then notify("Tu personaje no está disponible"); return end
+    magnetEnabled = true
+    magnetButton.Text = "IMÁN DE VEHÍCULOS: ON"
+    magnetButton.BackgroundColor3 = Color3.fromRGB(35, 155, 115)
+    notify("Atrayendo vehículos desocupados cercanos; efecto local")
+    magnetConnection = RunService.Heartbeat:Connect(function(dt)
+        if not alive or not magnetEnabled then stopVehicleMagnet(); return end
+        local currentChar = LocalPlayer.Character
+        local currentRoot = currentChar and currentChar:FindFirstChild("HumanoidRootPart")
+        if not currentRoot then stopVehicleMagnet("Imán detenido: personaje no disponible"); return end
+        magnetAccumulator += dt
+        if magnetAccumulator < 0.22 then return end
+        magnetAccumulator = 0
+        local seen = {}
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if obj:IsA("VehicleSeat") and obj.Occupant == nil then
+                local model = obj:FindFirstAncestorOfClass("Model")
+                if model and model ~= currentChar and not seen[model] then
+                    seen[model] = true
+                    local ok, pivot = pcall(function() return model:GetPivot() end)
+                    if ok then
+                        local distance = (pivot.Position - currentRoot.Position).Magnitude
+                        if distance <= 65 then
+                            local destination = currentRoot.Position + currentRoot.CFrame.LookVector * 7 + Vector3.new(0, 0.5, 0)
+                            local nextPosition = pivot.Position:Lerp(destination, 0.16)
+                            local rotation = pivot - pivot.Position
+                            pcall(function() model:PivotTo(CFrame.new(nextPosition) * rotation) end)
+                        end
+                    end
+                end
+            end
+        end
+    end)
+end)
+
 local flightKeyMap = {
     [Enum.KeyCode.W]="Forward", [Enum.KeyCode.S]="Back",
     [Enum.KeyCode.A]="Left", [Enum.KeyCode.D]="Right",
@@ -1016,6 +1074,7 @@ local function cleanup()
     if flightEnabled then stopFlight() end
     spinningVehicle = nil
     spinRemaining = 0
+    stopVehicleMagnet()
     turboEnabled = false
     restoreTurboSeat(turboSeat)
     turboSeat = nil
@@ -1035,4 +1094,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN HUB] v4.0 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN HUB] v5.0 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
