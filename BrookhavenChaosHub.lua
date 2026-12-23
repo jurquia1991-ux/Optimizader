@@ -1,4 +1,4 @@
--- BROOKHAVEN PRIME KAL-EL v8.8
+-- BROOKHAVEN PRIME KAL-EL v8.8.1
 -- Vehicle systems use physical forces and require local network ownership
 -- for movement to replicate to other players. Server authority can still reject it.
 
@@ -20,6 +20,7 @@ local following = false
 local orbitAngle = 0
 local followButton
 local drivingMode = nil -- "goto" or "escort"
+local vehicleFlight, stopVehicleFlight -- forward declarations used by the autopilot
 local spinningVehicle = nil
 local spinRemaining = 0
 local spinButton
@@ -109,7 +110,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.8", 7, 28, 16)
+local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.8.1", 7, 28, 16)
 title.Size = UDim2.new(1, -112, 0, 28)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(230, 204, 145)
@@ -1062,14 +1063,14 @@ end)
 
 
 -- VUELO VEHICULAR FÍSICO: aplica fuerzas al conjunto del vehículo, no lo teletransporta.
-local vehicleFlight = false
+vehicleFlight = false
 local vehicleFlightSpeed = 90
 local vehicleFlightMinSpeed, vehicleFlightMaxSpeed, vehicleFlightStep = 20, 300, 10
 local vehicleFlightControls = {Forward=false, Back=false, Left=false, Right=false, Up=false, Down=false}
 local vehicleFlightRoot, vehicleFlightVelocity, vehicleFlightGyro, vehicleFlightModel
 local vehicleFlightYaw = 0
 local vehicleFlightButton, vehicleSpeedLabel
-local function stopVehicleFlight(message)
+stopVehicleFlight = function(message)
     vehicleFlight = false
     if vehicleFlightVelocity then pcall(function() vehicleFlightVelocity:Destroy() end) end
     if vehicleFlightGyro then pcall(function() vehicleFlightGyro:Destroy() end) end
@@ -1733,7 +1734,7 @@ conn(RunService.RenderStepped, function(dt)
             end
             if flat.Magnitude < 0.15 then flat = Vector3.new(0, 0, -1) end
             rescueGyro.CFrame = CFrame.lookAt(rescueRoot.Position, rescueRoot.Position + flat.Unit)
-            pcall(function() rescueRoot.AssemblyAngularVelocity *= 0.88 end)
+            pcall(function() rescueRoot.AssemblyAngularVelocity = rescueRoot.AssemblyAngularVelocity * 0.88 end)
             rescueRemaining -= math.min(dt, 0.05)
             if rescueRemaining <= 0 then
                 stopVehicleRescue("Rescate físico completado; revisa si el coche quedó estable")
@@ -1842,4 +1843,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN PRIME KAL-EL] v8.8 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN PRIME KAL-EL] v8.8.1 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
