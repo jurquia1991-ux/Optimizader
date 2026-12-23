@@ -1,4 +1,4 @@
--- BROOKHAVEN CHAOS HUB v5.0
+-- BROOKHAVEN CHAOS HUB v6.0
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
