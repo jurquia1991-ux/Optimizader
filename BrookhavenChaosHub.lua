@@ -1,12 +1,12 @@
--- BROOKHAVEN PRIME KAL-EL v8.7
--- Real client-side tools: player picker, local highlight, own-character teleport,
--- emergency jump, FPS monitor and reversible local graphics reductions.
--- It cannot force another player's character or guarantee vehicle replication.
+-- BROOKHAVEN PRIME KAL-EL v8.8
+-- Vehicle systems use physical forces and require local network ownership
+-- for movement to replicate to other players. Server authority can still reject it.
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
+local PathfindingService = game:GetService("PathfindingService")
 local UIS = game:GetService("UserInputService")
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
@@ -109,7 +109,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.7", 7, 28, 16)
+local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.8", 7, 28, 16)
 title.Size = UDim2.new(1, -112, 0, 28)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(230, 204, 145)
@@ -139,7 +139,7 @@ content.BorderSizePixel = 0
 content.ScrollBarThickness = 5
 content.ScrollBarImageColor3 = Color3.fromRGB(165, 105, 235)
 content.ScrollingDirection = Enum.ScrollingDirection.Y
-content.CanvasSize = UDim2.fromOffset(0, 1445)
+content.CanvasSize = UDim2.fromOffset(0, 1535)
 content.Active = true
 content.Parent = main
 
@@ -451,6 +451,23 @@ local function findMyVehicleSeat()
     return nil
 end
 
+local lastDrivenVehicle
+local function hasLocalNetworkOwnership(root)
+    if not root or not root.Parent then
+        return false, "No se encontró el conjunto físico del vehículo"
+    end
+    local ok, owner = pcall(function()
+        return root:GetNetworkOwner()
+    end)
+    if not ok then
+        return false, "Roblox no permitió comprobar la propiedad de red"
+    end
+    if owner ~= LocalPlayer then
+        return false, "Tu cliente no tiene la propiedad de red; no se activó para evitar movimiento solo local"
+    end
+    return true
+end
+
 local escapeCooldown = 0
 local escapeButton
 local function chooseRandomSafeSpot()
@@ -528,35 +545,161 @@ escapeButton = button("ESCAPE ALEATORIO: IR A ZONA SEGURA", 321, Color3.fromRGB(
     end
 end)
 
+local autoDriveVelocity, autoDriveGyro, autoDriveRoot, autoDriveModel
+local drivingPath, drivingWaypointIndex = nil, 1
+local drivingPathBusy, drivingRequestToken = false, 0
+local drivingLastGoal, drivingNextRepath = nil, 0
+
+local function resetDrivingButtons()
+    if autoDriveButton then
+        autoDriveButton.Text = "CONDUCCIÓN AUTÓNOMA CON RUTA"
+        autoDriveButton.BackgroundColor3 = Color3.fromRGB(45, 105, 150)
+    end
+    if escortButton then
+        escortButton.Text = "MODO ESCOLTA EN VEHÍCULO: OFF"
+        escortButton.BackgroundColor3 = Color3.fromRGB(45, 105, 150)
+    end
+end
+
 local function stopDriving(message)
     drivingMode = nil
+    drivingRequestToken += 1
+    drivingPathBusy = false
+    drivingPath, drivingWaypointIndex, drivingLastGoal = nil, 1, nil
+    if autoDriveVelocity then pcall(function() autoDriveVelocity:Destroy() end) end
+    if autoDriveGyro then pcall(function() autoDriveGyro:Destroy() end) end
+    autoDriveVelocity, autoDriveGyro, autoDriveRoot, autoDriveModel = nil, nil, nil, nil
     local seat = findMyVehicleSeat()
     if seat then pcall(function() seat.ThrottleFloat = 0; seat.SteerFloat = 0 end) end
+    resetDrivingButtons()
     if message then notify(message) end
 end
 
-autoDriveButton = button("CONDUCIR HACIA OBJETIVO", 426, Color3.fromRGB(45, 105, 150), function()
-    if drivingMode == "goto" then stopDriving("Conducción automática detenida"); autoDriveButton.Text = "CONDUCIR HACIA OBJETIVO"; return end
-    if not selected or not selected.Character or not selected.Character:FindFirstChild("HumanoidRootPart") then
-        notify("Selecciona un jugador con personaje"); return
+local function getDrivingGoal()
+    local targetRoot = selected and selected.Character and selected.Character:FindFirstChild("HumanoidRootPart")
+    if not targetRoot then return nil end
+    if drivingMode == "escort" then
+        return (targetRoot.CFrame * CFrame.new(0, 0, 20)).Position
     end
-    if not findMyVehicleSeat() then notify("Debes estar sentado en tu propio vehículo"); return end
-    drivingMode = "goto"
-    autoDriveButton.Text = "DETENER CONDUCCIÓN"
-    notify("Conduciendo hacia el objetivo; mantén libre el camino")
+    return targetRoot.Position
+end
+
+local function requestDrivingPath()
+    if not drivingMode or drivingPathBusy then return end
+    local seat = findMyVehicleSeat()
+    local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
+    local root = seat and (seat.AssemblyRootPart or seat)
+    local goal = getDrivingGoal()
+    if not seat or not vehicle or not root or not goal then
+        stopDriving("Ruta cancelada: vehículo u objetivo no disponible")
+        return
+    end
+    local extents = Vector3.new(8, 5, 12)
+    pcall(function() extents = vehicle:GetExtentsSize() end)
+    local radius = math.clamp(math.max(extents.X, extents.Z) * 0.42, 3, 7)
+    local params = {
+        AgentRadius = radius,
+        AgentHeight = math.clamp(extents.Y, 4, 9),
+        AgentCanJump = false,
+        AgentCanClimb = true,
+        WaypointSpacing = 10
+    }
+    drivingPathBusy = true
+    drivingRequestToken += 1
+    local token = drivingRequestToken
+    drivingLastGoal = goal
+    drivingNextRepath = os.clock() + 3.5
+    task.spawn(function()
+        local path
+        local ok = pcall(function()
+            path = PathfindingService:CreatePath(params)
+            path:ComputeAsync(root.Position, goal)
+        end)
+        if token ~= drivingRequestToken or not drivingMode then return end
+        drivingPathBusy = false
+        if ok and path and path.Status == Enum.PathStatus.Success then
+            drivingPath = path:GetWaypoints()
+            drivingWaypointIndex = math.min(2, #drivingPath)
+            notify("Ruta física calculada; el coche seguirá los puntos transitables")
+        else
+            stopDriving("No se encontró una ruta transitable para este vehículo")
+        end
+    end)
+end
+
+local function startDriving(mode)
+    if not selected or not selected.Character or not selected.Character:FindFirstChild("HumanoidRootPart") then
+        notify("Selecciona primero un jugador con personaje")
+        return
+    end
+    local seat = findMyVehicleSeat()
+    local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
+    local root = seat and (seat.AssemblyRootPart or seat)
+    if not seat or not vehicle or not root then
+        notify("Debes estar sentado en el asiento del conductor")
+        return
+    end
+    if root.Anchored then
+        notify("El conjunto del coche está anclado")
+        return
+    end
+    local owns, reason = hasLocalNetworkOwnership(root)
+    if not owns then notify(reason); return end
+    if drivingMode then stopDriving() end
+    if vehicleFlight then stopVehicleFlight("Vuelo detenido para iniciar piloto automático") end
+    local ok, err = pcall(function()
+        autoDriveVelocity = Instance.new("BodyVelocity")
+        autoDriveVelocity.Name = "BrookhavenPrimeAutoDriveVelocity"
+        autoDriveVelocity.MaxForce = Vector3.new(1e8, 0, 1e8)
+        autoDriveVelocity.P = 26000
+        autoDriveVelocity.Velocity = Vector3.zero
+        autoDriveVelocity.Parent = root
+
+        autoDriveGyro = Instance.new("BodyGyro")
+        autoDriveGyro.Name = "BrookhavenPrimeAutoDriveGyro"
+        autoDriveGyro.MaxTorque = Vector3.new(0, 1e8, 0)
+        autoDriveGyro.P = 24000
+        autoDriveGyro.D = 1800
+        autoDriveGyro.CFrame = root.CFrame
+        autoDriveGyro.Parent = root
+    end)
+    if not ok then
+        if autoDriveVelocity then pcall(function() autoDriveVelocity:Destroy() end) end
+        if autoDriveGyro then pcall(function() autoDriveGyro:Destroy() end) end
+        autoDriveVelocity, autoDriveGyro = nil, nil
+        notify("No se pudo iniciar el control físico: " .. tostring(err))
+        return
+    end
+    autoDriveRoot, autoDriveModel = root, vehicle
+    drivingMode = mode
+    drivingPath, drivingWaypointIndex = nil, 1
+    if mode == "goto" then
+        autoDriveButton.Text = "DETENER PILOTO AUTOMÁTICO"
+        autoDriveButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
+        notify("Calculando ruta hasta " .. selected.DisplayName)
+    else
+        escortButton.Text = "DETENER MODO ESCOLTA"
+        escortButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
+        notify("Calculando ruta de escolta detrás de " .. selected.DisplayName)
+    end
+    requestDrivingPath()
+end
+
+autoDriveButton = button("CONDUCCIÓN AUTÓNOMA CON RUTA", 426, Color3.fromRGB(45, 105, 150), function()
+    if drivingMode == "goto" then
+        stopDriving("Piloto automático detenido")
+    else
+        startDriving("goto")
+    end
 end)
 
 escortButton = button("MODO ESCOLTA EN VEHÍCULO: OFF", 461, Color3.fromRGB(45, 105, 150), function()
-    if drivingMode == "escort" then stopDriving("Modo escolta desactivado"); escortButton.Text = "MODO ESCOLTA EN VEHÍCULO: OFF"; return end
-    if not selected or not selected.Character or not selected.Character:FindFirstChild("HumanoidRootPart") then
-        notify("Selecciona un jugador con personaje"); return
+    if drivingMode == "escort" then
+        stopDriving("Modo escolta desactivado")
+    else
+        startDriving("escort")
     end
-    if not findMyVehicleSeat() then notify("Debes estar sentado en tu propio vehículo"); return end
-    drivingMode = "escort"
-    escortButton.Text = "DETENER ESCOLTA"
-    notify("Escoltando detrás de " .. selected.DisplayName)
 end)
-
 
 
 spinButton = button("GIRO 360°: OFF", 496, Color3.fromRGB(150, 85, 45), function()
@@ -940,22 +1083,21 @@ local function stopVehicleFlight(message)
     if message then notify(message) end
 end
 
-vehicleFlightButton = button("VUELO VEHICULAR FÍSICO: OFF", 1195, Color3.fromRGB(35, 105, 155), function()
-    if vehicleFlight then
-        stopVehicleFlight("Vuelo vehicular detenido; fuerzas retiradas")
-        return
-    end
+local function startVehicleFlight()
+    if vehicleFlight then return true end
     local seat = findMyVehicleSeat()
     local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
     local root = seat and (seat.AssemblyRootPart or seat)
     if not seat or not vehicle or not root then
         notify("Súbete al asiento del conductor primero")
-        return
+        return false
     end
     if root.Anchored then
         notify("Este vehículo está anclado y no puede recibir fuerzas de vuelo")
-        return
+        return false
     end
+    local owns, reason = hasLocalNetworkOwnership(root)
+    if not owns then notify(reason); return false end
     local ok, err = pcall(function()
         vehicleFlightVelocity = Instance.new("BodyVelocity")
         vehicleFlightVelocity.Name = "BrookhavenPrimeVehicleFlightVelocity"
@@ -977,7 +1119,7 @@ vehicleFlightButton = button("VUELO VEHICULAR FÍSICO: OFF", 1195, Color3.fromRG
         if vehicleFlightGyro then pcall(function() vehicleFlightGyro:Destroy() end) end
         vehicleFlightVelocity, vehicleFlightGyro = nil, nil
         notify("No se pudieron aplicar las fuerzas al vehículo: " .. tostring(err))
-        return
+        return false
     end
     local look = root.CFrame.LookVector
     vehicleFlightYaw = math.atan2(-look.X, -look.Z)
@@ -985,7 +1127,16 @@ vehicleFlightButton = button("VUELO VEHICULAR FÍSICO: OFF", 1195, Color3.fromRG
     vehicleFlight = true
     vehicleFlightButton.Text = "VUELO VEHICULAR FÍSICO: ON"
     vehicleFlightButton.BackgroundColor3 = Color3.fromRGB(35, 155, 115)
-    notify("Fuerzas de vuelo activadas en el coche. Usa los controles de abajo.")
+    notify("Vuelo físico activado; los demás lo verán si la propiedad de red se mantiene")
+    return true
+end
+
+vehicleFlightButton = button("VUELO VEHICULAR FÍSICO: OFF", 1195, Color3.fromRGB(35, 105, 155), function()
+    if vehicleFlight then
+        stopVehicleFlight("Vuelo vehicular detenido; fuerzas retiradas")
+    else
+        startVehicleFlight()
+    end
 end)
 
 vehicleSpeedLabel = label("VELOCIDAD DE VUELO: " .. vehicleFlightSpeed, 1230, 22, 12)
@@ -1039,6 +1190,303 @@ vehicleFlightMoveButton("↶ GIRAR IZQUIERDA", 10, 1324, "Left")
 vehicleFlightMoveButton("GIRAR DERECHA ↷", 10 + (main.AbsoluteSize.X / 2) - 15, 1324, "Right")
 vehicleFlightMoveButton("SUBIR", 10, 1358, "Up")
 vehicleFlightMoveButton("BAJAR", 10 + (main.AbsoluteSize.X / 2) - 15, 1358, "Down")
+
+-- REMOTE VEHICLE: only runs when this client actually owns the vehicle's network physics.
+local remoteDrive = false
+local remoteModel, remoteRoot, remoteVelocity, remoteGyro
+local remoteYaw, remoteSpeed = 0, 52
+local remoteControls = {Forward=false, Back=false, Left=false, Right=false}
+local remoteCameraSubject
+local remoteButton
+
+local function stopRemoteDrive(message)
+    remoteDrive = false
+    if remoteVelocity then pcall(function() remoteVelocity:Destroy() end) end
+    if remoteGyro then pcall(function() remoteGyro:Destroy() end) end
+    remoteVelocity, remoteGyro, remoteRoot, remoteModel = nil, nil, nil, nil
+    for key in pairs(remoteControls) do remoteControls[key] = false end
+    local cam = Workspace.CurrentCamera
+    if cam and remoteCameraSubject then pcall(function() cam.CameraSubject = remoteCameraSubject end) end
+    remoteCameraSubject = nil
+    if remoteButton then
+        remoteButton.Text = "CONTROL REMOTO DEL VEHÍCULO: OFF"
+        remoteButton.BackgroundColor3 = Color3.fromRGB(55, 95, 145)
+    end
+    if message then notify(message) end
+end
+
+local function startRemoteDrive()
+    if remoteDrive then
+        stopRemoteDrive("Control remoto desactivado")
+        return
+    end
+    local occupiedSeat = findMyVehicleSeat()
+    if occupiedSeat then
+        lastDrivenVehicle = occupiedSeat:FindFirstAncestorOfClass("Model")
+        notify("Bájate del coche; quédate cerca y vuelve a tocar CONTROL REMOTO")
+        return
+    end
+    local vehicle = lastDrivenVehicle
+    if not vehicle or not vehicle.Parent then
+        notify("Primero conduce un vehículo y bájate cerca de él")
+        return
+    end
+    local seat = vehicle:FindFirstChildWhichIsA("VehicleSeat", true)
+    if not seat then
+        notify("No se encontró el asiento de conductor de ese vehículo")
+        return
+    end
+    if seat.Occupant then
+        notify("El vehículo está ocupado; no se tomará el control")
+        return
+    end
+    local root = seat.AssemblyRootPart or seat
+    local charRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    if not charRoot or (charRoot.Position - root.Position).Magnitude > 65 then
+        notify("Acércate a menos de 65 studs del vehículo")
+        return
+    end
+    if root.Anchored then
+        notify("El vehículo está anclado")
+        return
+    end
+    local owns, reason = hasLocalNetworkOwnership(root)
+    if not owns then
+        notify(reason)
+        return
+    end
+    local ok, err = pcall(function()
+        remoteVelocity = Instance.new("BodyVelocity")
+        remoteVelocity.Name = "BrookhavenPrimeRemoteVelocity"
+        remoteVelocity.MaxForce = Vector3.new(1e8, 0, 1e8)
+        remoteVelocity.P = 32000
+        remoteVelocity.Velocity = Vector3.zero
+        remoteVelocity.Parent = root
+
+        remoteGyro = Instance.new("BodyGyro")
+        remoteGyro.Name = "BrookhavenPrimeRemoteGyro"
+        remoteGyro.MaxTorque = Vector3.new(0, 1e8, 0)
+        remoteGyro.P = 22000
+        remoteGyro.D = 1600
+        remoteGyro.CFrame = root.CFrame
+        remoteGyro.Parent = root
+    end)
+    if not ok then
+        if remoteVelocity then pcall(function() remoteVelocity:Destroy() end) end
+        if remoteGyro then pcall(function() remoteGyro:Destroy() end) end
+        remoteVelocity, remoteGyro = nil, nil
+        notify("No se pudo iniciar el control remoto: " .. tostring(err))
+        return
+    end
+    remoteModel, remoteRoot = vehicle, root
+    remoteYaw = math.atan2(-root.CFrame.LookVector.X, -root.CFrame.LookVector.Z)
+    local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+    local cam = Workspace.CurrentCamera
+    remoteCameraSubject = cam and cam.CameraSubject or hum
+    if cam then cam.CameraSubject = root end
+    remoteDrive = true
+    remoteButton.Text = "DETENER CONTROL REMOTO"
+    remoteButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
+    notify("Control remoto activo: mantente cerca para conservar la propiedad de red")
+end
+
+remoteButton = button("CONTROL REMOTO DEL VEHÍCULO: OFF", 565, Color3.fromRGB(55, 95, 145), startRemoteDrive)
+
+-- TRANSFORMER: handling profiles, not cosmetic model swaps.
+local vehicleModeIndex = 0
+local vehicleModeNames = {"NORMAL", "SPORT", "TODOTERRENO", "AÉREO"}
+local vehicleModeSeat, vehicleModeRoot, vehicleModeGyro
+local vehicleModeOriginals = {}
+local vehicleModeButton
+
+local function restoreVehicleMode()
+    if vehicleModeSeat and vehicleModeOriginals[vehicleModeSeat] then
+        for property, value in pairs(vehicleModeOriginals[vehicleModeSeat]) do
+            pcall(function() vehicleModeSeat[property] = value end)
+        end
+        vehicleModeOriginals[vehicleModeSeat] = nil
+    end
+    if vehicleModeGyro then pcall(function() vehicleModeGyro:Destroy() end) end
+    vehicleModeGyro, vehicleModeSeat, vehicleModeRoot = nil, nil, nil
+end
+
+local function setVehicleMode(modeIndex)
+    local seat = findMyVehicleSeat()
+    local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
+    local root = seat and (seat.AssemblyRootPart or seat)
+    if modeIndex == 0 then
+        if vehicleFlight then stopVehicleFlight("Modo normal: vuelo vehicular detenido") end
+        restoreVehicleMode()
+        vehicleModeIndex = 0
+        if vehicleModeButton then
+            vehicleModeButton.Text = "MODO TRANSFORMER: NORMAL"
+            vehicleModeButton.BackgroundColor3 = Color3.fromRGB(90, 90, 100)
+        end
+        notify("Configuración original del vehículo restaurada")
+        return true
+    end
+    if not seat or not vehicle or not root then
+        notify("Siéntate en el asiento del conductor para cambiar de modo")
+        return false
+    end
+    local owns, reason = hasLocalNetworkOwnership(root)
+    if not owns then notify(reason); return false end
+    if vehicleModeSeat ~= seat then
+        restoreVehicleMode()
+        local originals = {}
+        for _, property in ipairs({"MaxSpeed", "Torque", "TurnSpeed"}) do
+            local ok, value = pcall(function() return seat[property] end)
+            if ok then originals[property] = value end
+        end
+        vehicleModeOriginals[seat] = originals
+        vehicleModeSeat, vehicleModeRoot = seat, root
+    end
+    if vehicleFlight then stopVehicleFlight("Cambiando perfil del vehículo") end
+    if vehicleModeGyro then pcall(function() vehicleModeGyro:Destroy() end); vehicleModeGyro = nil end
+
+    local profiles = {
+        [1] = {MaxSpeed=220, Torque=95000, TurnSpeed=12, label="SPORT"},
+        [2] = {MaxSpeed=95, Torque=135000, TurnSpeed=8, label="TODOTERRENO"},
+        [3] = {MaxSpeed=160, Torque=110000, TurnSpeed=9, label="AÉREO"}
+    }
+    local profile = profiles[modeIndex]
+    local applied = false
+    for property, value in pairs(profile) do
+        if property ~= "label" then
+            local ok = pcall(function() seat[property] = value end)
+            if ok then applied = true end
+        end
+    end
+    if not applied then
+        notify("Este vehículo no acepta perfiles de manejo")
+        return false
+    end
+    vehicleModeIndex = modeIndex
+    if modeIndex == 2 then
+        vehicleModeGyro = Instance.new("BodyGyro")
+        vehicleModeGyro.Name = "BrookhavenPrimeOffroadStability"
+        vehicleModeGyro.MaxTorque = Vector3.new(8e7, 0, 8e7)
+        vehicleModeGyro.P = 18000
+        vehicleModeGyro.D = 2200
+        vehicleModeGyro.CFrame = root.CFrame
+        vehicleModeGyro.Parent = root
+    elseif modeIndex == 3 then
+        vehicleFlightSpeed = 160
+        if vehicleSpeedLabel then vehicleSpeedLabel.Text = "VELOCIDAD DE VUELO: " .. vehicleFlightSpeed end
+        if not startVehicleFlight() then
+            vehicleModeIndex = 0
+            restoreVehicleMode()
+            return false
+        end
+    end
+    vehicleModeButton.Text = "MODO TRANSFORMER: " .. profile.label
+    vehicleModeButton.BackgroundColor3 = Color3.fromRGB(40, 135, 105)
+    notify("Perfil " .. profile.label .. " aplicado al vehículo")
+    return true
+end
+
+vehicleModeButton = button("MODO TRANSFORMER: NORMAL", 600, Color3.fromRGB(90, 90, 100), function()
+    local nextMode = (vehicleModeIndex + 1) % 4
+    setVehicleMode(nextMode)
+end)
+
+-- PHYSICAL RECOVERY: upright correction without PivotTo or teleporting.
+local rescueActive, rescueRemaining = false, 0
+local rescueRoot, rescueGyro
+local rescueButton
+
+local function stopVehicleRescue(message)
+    rescueActive = false
+    rescueRemaining = 0
+    if rescueGyro then pcall(function() rescueGyro:Destroy() end) end
+    rescueGyro, rescueRoot = nil, nil
+    if rescueButton then
+        rescueButton.Text = "RESCATE FÍSICO DEL VEHÍCULO"
+        rescueButton.BackgroundColor3 = Color3.fromRGB(120, 85, 45)
+    end
+    if message then notify(message) end
+end
+
+local function startVehicleRescue()
+    if rescueActive then stopVehicleRescue("Rescate cancelado"); return end
+    local seat = findMyVehicleSeat()
+    local vehicle = seat and seat:FindFirstAncestorOfClass("Model") or lastDrivenVehicle
+    if not vehicle or not vehicle.Parent then
+        notify("Conduce el vehículo primero; el rescate conserva el último coche utilizado")
+        return
+    end
+    local vehicleSeat = vehicle:FindFirstChildWhichIsA("VehicleSeat", true)
+    if not vehicleSeat then notify("No se encontró el asiento del vehículo"); return end
+    if vehicleSeat.Occupant and (not seat or vehicleSeat.Occupant ~= (LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid"))) then
+        notify("Otro jugador está ocupando el vehículo")
+        return
+    end
+    local root = vehicleSeat.AssemblyRootPart or vehicleSeat
+    if root.Anchored then notify("El vehículo está anclado"); return end
+    local owns, reason = hasLocalNetworkOwnership(root)
+    if not owns then notify(reason); return end
+    local look = root.CFrame.LookVector
+    local flatLook = Vector3.new(look.X, 0, look.Z)
+    if flatLook.Magnitude < 0.15 then
+        local right = root.CFrame.RightVector
+        flatLook = Vector3.new(right.X, 0, right.Z)
+    end
+    if flatLook.Magnitude < 0.15 then flatLook = Vector3.new(0, 0, -1) end
+    local ok, err = pcall(function()
+        rescueGyro = Instance.new("BodyGyro")
+        rescueGyro.Name = "BrookhavenPrimePhysicalRecovery"
+        rescueGyro.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
+        rescueGyro.P = 70000
+        rescueGyro.D = 4800
+        rescueGyro.CFrame = CFrame.lookAt(root.Position, root.Position + flatLook.Unit)
+        rescueGyro.Parent = root
+    end)
+    if not ok then
+        if rescueGyro then pcall(function() rescueGyro:Destroy() end) end
+        rescueGyro = nil
+        notify("No se pudo iniciar el rescate: " .. tostring(err))
+        return
+    end
+    rescueRoot = root
+    rescueActive, rescueRemaining = true, 2.8
+    rescueButton.Text = "CANCELAR RESCATE"
+    rescueButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
+    notify("Rescate físico activo: intentando enderezar el coche")
+end
+
+rescueButton = button("RESCATE FÍSICO DEL VEHÍCULO", 635, Color3.fromRGB(120, 85, 45), startVehicleRescue)
+label("FÍSICA COMPARTIDA: requiere propiedad de red del vehículo", 670, 24, 10).TextColor3 = Color3.fromRGB(255, 210, 125)
+
+local function remoteMoveButton(text, x, y, key)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0.5, -15, 0, 29)
+    b.Position = UDim2.fromOffset(x, y)
+    b.BackgroundColor3 = Color3.fromRGB(35, 65, 95)
+    b.TextColor3 = Color3.fromRGB(240, 248, 255)
+    b.Text = text
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 11
+    b.Parent = content
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+    remoteControls[key] = false
+    conn(b.InputBegan, function(input)
+        if remoteDrive and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1) then
+            remoteControls[key] = true
+        end
+    end)
+    conn(b.InputEnded, function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            remoteControls[key] = false
+        end
+    end)
+end
+
+remoteMoveButton("↑ AVANZAR", 10, 1426, "Forward")
+remoteMoveButton("↓ RETROCEDER", 10 + (main.AbsoluteSize.X / 2) - 15, 1426, "Back")
+remoteMoveButton("← GIRAR", 10, 1460, "Left")
+remoteMoveButton("GIRAR →", 10 + (main.AbsoluteSize.X / 2) - 15, 1460, "Right")
+
+-- Compact panel with a native touch-scroll area for all controls.
 
 -- Se eliminó el botón gráfico duplicado que se superponía con los controles de cámara.
 
@@ -1157,44 +1605,142 @@ conn(RunService.RenderStepped, function(dt)
             cam.CFrame = CFrame.new(freeCameraPosition) * rotation
         end
     end
+    local seatedNow = findMyVehicleSeat()
+    if seatedNow then
+        local occupiedModel = seatedNow:FindFirstAncestorOfClass("Model")
+        if occupiedModel then lastDrivenVehicle = occupiedModel end
+    end
+
     if drivingMode then
         local seat = findMyVehicleSeat()
+        local root = seat and (seat.AssemblyRootPart or seat)
         local targetRoot = selected and selected.Character and selected.Character:FindFirstChild("HumanoidRootPart")
-        if not seat or not targetRoot then
-            stopDriving("Conducción pausada: vehículo u objetivo no disponible")
-            autoDriveButton.Text = "CONDUCIR HACIA OBJETIVO"
-            escortButton.Text = "MODO ESCOLTA EN VEHÍCULO: OFF"
+        if not seat or not root or root ~= autoDriveRoot or not autoDriveModel or not autoDriveModel.Parent or not targetRoot then
+            stopDriving("Piloto automático detenido: vehículo u objetivo no disponible")
         else
-            local destination
-            if drivingMode == "escort" then
-                destination = (targetRoot.CFrame * CFrame.new(0, 0, 20)).Position
+            local owns = hasLocalNetworkOwnership(root)
+            if not owns then
+                stopDriving("Se perdió la propiedad de red; piloto automático detenido")
             else
-                destination = targetRoot.Position
-            end
-            local delta = destination - seat.Position
-            local distance = delta.Magnitude
-            local vehicle = seat:FindFirstAncestorOfClass("Model")
-            if not vehicle then
-                stopDriving("No se pudo identificar tu vehículo")
-                autoDriveButton.Text = "CONDUCIR HACIA OBJETIVO"
-                escortButton.Text = "MODO ESCOLTA EN VEHÍCULO: OFF"
-            elseif drivingMode == "goto" and distance < 10 then
-                stopDriving("Llegaste cerca del objetivo")
-                autoDriveButton.Text = "CONDUCIR HACIA OBJETIVO"
-            elseif drivingMode == "escort" and distance < 7 then
-                -- Mantiene una distancia de escolta sin seguir avanzando.
-            elseif distance > 0.5 then
-                -- Mueve solo el vehículo donde está sentado el jugador local.
-                -- El servidor puede corregir el movimiento si no hay propiedad de red.
-                local speed = drivingMode == "escort" and 34 or 48
-                local step = math.min(distance, speed * math.min(dt, 0.05))
-                local newPos = vehicle:GetPivot().Position + delta.Unit * step
-                local face = Vector3.new(delta.X, 0, delta.Z)
-                local nextPivot = face.Magnitude > 0.1 and CFrame.lookAt(newPos, newPos + face) or CFrame.new(newPos)
-                pcall(function() vehicle:PivotTo(nextPivot) end)
+                local goal = getDrivingGoal()
+                if goal and drivingLastGoal and (goal - drivingLastGoal).Magnitude > 18
+                    and os.clock() >= drivingNextRepath and not drivingPathBusy then
+                    requestDrivingPath()
+                end
+                if not drivingPath and not drivingPathBusy then
+                    requestDrivingPath()
+                elseif drivingPath and #drivingPath > 0 then
+                    local waypoint = drivingPath[drivingWaypointIndex]
+                    if waypoint then
+                        local delta = waypoint.Position - root.Position
+                        local flat = Vector3.new(delta.X, 0, delta.Z)
+                        if flat.Magnitude < 8 and drivingWaypointIndex < #drivingPath then
+                            drivingWaypointIndex += 1
+                            waypoint = drivingPath[drivingWaypointIndex]
+                            delta = waypoint.Position - root.Position
+                            flat = Vector3.new(delta.X, 0, delta.Z)
+                        end
+                        local finalDistance = goal and (Vector3.new(goal.X, 0, goal.Z) - Vector3.new(root.Position.X, 0, root.Position.Z)).Magnitude or math.huge
+                        if drivingMode == "goto" and finalDistance < 11 then
+                            stopDriving("Piloto automático llegó cerca del destino")
+                        elseif flat.Magnitude > 0.7 then
+                            local direction = flat.Unit
+                            local rayParams = RaycastParams.new()
+                            rayParams.FilterType = Enum.RaycastFilterType.Exclude
+                            rayParams.FilterDescendantsInstances = {autoDriveModel, LocalPlayer.Character}
+                            rayParams.IgnoreWater = true
+                            local obstacle = Workspace:Raycast(root.Position + Vector3.new(0, 2, 0), direction * math.min(11, flat.Magnitude), rayParams)
+                            local speed = drivingMode == "escort" and 27 or 38
+                            if finalDistance < 22 then speed *= math.clamp(finalDistance / 22, 0.18, 1) end
+                            if obstacle and obstacle.Instance and obstacle.Instance.CanCollide then
+                                speed = 0
+                                if os.clock() >= drivingNextRepath and not drivingPathBusy then
+                                    drivingPath = nil
+                                    requestDrivingPath()
+                                end
+                            end
+                            if autoDriveVelocity then
+                                autoDriveVelocity.Velocity = Vector3.new(direction.X * speed, 0, direction.Z * speed)
+                            end
+                            if autoDriveGyro then
+                                autoDriveGyro.CFrame = CFrame.lookAt(root.Position, root.Position + direction)
+                            end
+                        elseif autoDriveVelocity then
+                            autoDriveVelocity.Velocity = Vector3.zero
+                        end
+                    elseif drivingMode == "goto" then
+                        stopDriving("Ruta completada")
+                    else
+                        drivingPath = nil
+                        drivingNextRepath = 0
+                    end
+                end
             end
         end
     end
+
+    if remoteDrive then
+        local charRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        local currentOwnerOk = remoteRoot and hasLocalNetworkOwnership(remoteRoot)
+        if not remoteRoot or not remoteRoot.Parent or not remoteModel or not remoteModel.Parent then
+            stopRemoteDrive("Control remoto detenido: vehículo perdido")
+        elseif not charRoot or (charRoot.Position - remoteRoot.Position).Magnitude > 75 then
+            stopRemoteDrive("Control remoto detenido: te alejaste demasiado del vehículo")
+        elseif not currentOwnerOk then
+            stopRemoteDrive("Propiedad de red perdida; se retiraron las fuerzas remotas")
+        else
+            local turnRate = math.rad(105) * math.min(dt, 0.05)
+            if remoteControls.Left then remoteYaw += turnRate end
+            if remoteControls.Right then remoteYaw -= turnRate end
+            local forward = Vector3.new(-math.sin(remoteYaw), 0, -math.cos(remoteYaw))
+            local move = Vector3.zero
+            if remoteControls.Forward then move += forward end
+            if remoteControls.Back then move -= forward end
+            local horizontal = move.Magnitude > 0 and move.Unit * remoteSpeed or Vector3.zero
+            if remoteVelocity then remoteVelocity.Velocity = Vector3.new(horizontal.X, 0, horizontal.Z) end
+            if remoteGyro then remoteGyro.CFrame = CFrame.new(remoteRoot.Position) * CFrame.Angles(0, remoteYaw, 0) end
+        end
+    end
+
+    if vehicleModeIndex > 0 then
+        local modeSeat = findMyVehicleSeat()
+        if not modeSeat or modeSeat ~= vehicleModeSeat then
+            if vehicleFlight then stopVehicleFlight("Perfil detenido: cambiaste de vehículo") end
+            restoreVehicleMode()
+            vehicleModeIndex = 0
+            if vehicleModeButton then
+                vehicleModeButton.Text = "MODO TRANSFORMER: NORMAL"
+                vehicleModeButton.BackgroundColor3 = Color3.fromRGB(90, 90, 100)
+            end
+        elseif vehicleModeIndex == 2 and vehicleModeGyro and vehicleModeRoot and vehicleModeRoot.Parent then
+            local look = vehicleModeRoot.CFrame.LookVector
+            local flat = Vector3.new(look.X, 0, look.Z)
+            if flat.Magnitude > 0.15 then
+                vehicleModeGyro.CFrame = CFrame.lookAt(vehicleModeRoot.Position, vehicleModeRoot.Position + flat.Unit)
+            end
+        end
+    end
+
+    if rescueActive then
+        if not rescueRoot or not rescueRoot.Parent or not rescueGyro then
+            stopVehicleRescue("Rescate detenido: vehículo no disponible")
+        else
+            local look = rescueRoot.CFrame.LookVector
+            local flat = Vector3.new(look.X, 0, look.Z)
+            if flat.Magnitude < 0.15 then
+                local right = rescueRoot.CFrame.RightVector
+                flat = Vector3.new(right.X, 0, right.Z)
+            end
+            if flat.Magnitude < 0.15 then flat = Vector3.new(0, 0, -1) end
+            rescueGyro.CFrame = CFrame.lookAt(rescueRoot.Position, rescueRoot.Position + flat.Unit)
+            pcall(function() rescueRoot.AssemblyAngularVelocity *= 0.88 end)
+            rescueRemaining -= math.min(dt, 0.05)
+            if rescueRemaining <= 0 then
+                stopVehicleRescue("Rescate físico completado; revisa si el coche quedó estable")
+            end
+        end
+    end
+
     if spinningVehicle then
         if not spinningVehicle.Parent or not findMyVehicleSeat() then
             spinningVehicle = nil
@@ -1268,6 +1814,13 @@ local function cleanup()
     if freeCamera then stopFreeCamera() end
     if flightEnabled then stopFlight() end
     if vehicleFlight then stopVehicleFlight() end
+    if remoteDrive then stopRemoteDrive() end
+    if rescueActive then stopVehicleRescue() end
+    if vehicleModeIndex > 0 then
+        if vehicleFlight then stopVehicleFlight() end
+        restoreVehicleMode()
+        vehicleModeIndex = 0
+    end
     spinningVehicle = nil
     spinRemaining = 0
     turboEnabled = false
@@ -1289,4 +1842,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN PRIME KAL-EL] v8.7 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN PRIME KAL-EL] v8.8 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
