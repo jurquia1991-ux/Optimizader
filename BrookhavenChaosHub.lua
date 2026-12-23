@@ -17,6 +17,8 @@ if old then old:Destroy() end
 local alive, minimized = true, false
 local selected, highlight = nil, nil
 local following = false
+local mirrorFollowing = false
+local mirrorButton
 local orbitAngle = 0
 local followButton
 local drivingMode = nil -- "goto" or "escort"
@@ -160,6 +162,8 @@ local function selectPlayer(p)
             followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155)
         end
     end
+    mirrorFollowing = false
+    if mirrorButton then mirrorButton.Text = "PERSECUCIÓN ESPEJO: OFF"; mirrorButton.BackgroundColor3 = Color3.fromRGB(55, 105, 145) end
     selected = p
     selectedText.Text = "Objetivo: " .. p.DisplayName .. " (@" .. p.Name .. ")"
     clearHighlight()
@@ -279,7 +283,27 @@ followButton = button("ÓRBITA LOCA: OFF", 286, Color3.fromRGB(115, 70, 155), fu
     notify("Siguiendo a " .. selected.DisplayName)
 end)
 
-button("SALTO DE ESCAPE", 321, Color3.fromRGB(35, 125, 95), function()
+mirrorButton = button("PERSECUCIÓN ESPEJO: OFF", 321, Color3.fromRGB(55, 105, 145), function()
+    if mirrorFollowing then
+        mirrorFollowing = false
+        mirrorButton.Text = "PERSECUCIÓN ESPEJO: OFF"
+        mirrorButton.BackgroundColor3 = Color3.fromRGB(55, 105, 145)
+        notify("Persecución espejo desactivada")
+        return
+    end
+    if not selected or not selected.Parent then notify("Selecciona primero un jugador"); return end
+    if not selected.Character or not selected.Character:FindFirstChild("HumanoidRootPart") then
+        notify("El objetivo no tiene personaje disponible"); return
+    end
+    if following then stopFollowing("Órbita detenida para iniciar persecución espejo") end
+    if drivingMode then stopDriving("Conducción detenida para iniciar persecución espejo") end
+    mirrorFollowing = true
+    mirrorButton.Text = "DETENER PERSECUCIÓN ESPEJO"
+    mirrorButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
+    notify("Copiando posición y dirección de " .. selected.DisplayName)
+end)
+
+button("SALTO DE ESCAPE", 356, Color3.fromRGB(35, 125, 95), function()
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if hum then
@@ -291,7 +315,7 @@ button("SALTO DE ESCAPE", 321, Color3.fromRGB(35, 125, 95), function()
 end)
 
 local cameraButton, freeCameraButton, autoDriveButton, escortButton
-cameraButton = button("CÁMARA ESPÍA: OFF", 356, Color3.fromRGB(85, 75, 135), function()
+cameraButton = button("CÁMARA ESPÍA: OFF", 391, Color3.fromRGB(85, 75, 135), function()
     if spectating then
         local cam = Workspace.CurrentCamera
         local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
@@ -435,7 +459,7 @@ local function stopDriving(message)
     if message then notify(message) end
 end
 
-autoDriveButton = button("CONDUCIR HACIA OBJETIVO", 391, Color3.fromRGB(45, 105, 150), function()
+autoDriveButton = button("CONDUCIR HACIA OBJETIVO", 426, Color3.fromRGB(45, 105, 150), function()
     if drivingMode == "goto" then stopDriving("Conducción automática detenida"); autoDriveButton.Text = "CONDUCIR HACIA OBJETIVO"; return end
     if not selected or not selected.Character or not selected.Character:FindFirstChild("HumanoidRootPart") then
         notify("Selecciona un jugador con personaje"); return
@@ -446,7 +470,7 @@ autoDriveButton = button("CONDUCIR HACIA OBJETIVO", 391, Color3.fromRGB(45, 105,
     notify("Conduciendo hacia el objetivo; mantén libre el camino")
 end)
 
-escortButton = button("MODO ESCOLTA EN VEHÍCULO: OFF", 426, Color3.fromRGB(45, 105, 150), function()
+escortButton = button("MODO ESCOLTA EN VEHÍCULO: OFF", 461, Color3.fromRGB(45, 105, 150), function()
     if drivingMode == "escort" then stopDriving("Modo escolta desactivado"); escortButton.Text = "MODO ESCOLTA EN VEHÍCULO: OFF"; return end
     if not selected or not selected.Character or not selected.Character:FindFirstChild("HumanoidRootPart") then
         notify("Selecciona un jugador con personaje"); return
@@ -459,7 +483,7 @@ end)
 
 
 
-spinButton = button("GIRO 360°: OFF", 461, Color3.fromRGB(150, 85, 45), function()
+spinButton = button("GIRO 360°: OFF", 496, Color3.fromRGB(150, 85, 45), function()
     if spinningVehicle then
         spinningVehicle = nil
         spinRemaining = 0
@@ -476,6 +500,8 @@ spinButton = button("GIRO 360°: OFF", 461, Color3.fromRGB(150, 85, 45), functio
     end
     if drivingMode then stopDriving("Conducción detenida para hacer el giro") end
     following = false
+    mirrorFollowing = false
+    if mirrorButton then mirrorButton.Text = "PERSECUCIÓN ESPEJO: OFF"; mirrorButton.BackgroundColor3 = Color3.fromRGB(55, 105, 145) end
     if followButton then
         followButton.Text = "ÓRBITA LOCA: OFF"
         followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155)
@@ -487,7 +513,7 @@ spinButton = button("GIRO 360°: OFF", 461, Color3.fromRGB(150, 85, 45), functio
     notify("¡Giro 360° en curso!")
 end)
 
-local effectsButton = button("OPTIMIZADOR: OFF", 495, Color3.fromRGB(45, 105, 80), function()
+local effectsButton = button("OPTIMIZADOR: OFF", 530, Color3.fromRGB(45, 105, 80), function()
     effectsOn = not effectsOn
     for _, obj in ipairs(game:GetDescendants()) do
         if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
@@ -804,7 +830,7 @@ conn(UIS.InputEnded, function(input)
     if key then flightControls[key] = false end
 end)
 
-local restoreButton = button("GRÁFICOS MÍNIMOS", 525, Color3.fromRGB(80, 80, 95), function()
+local restoreButton = button("GRÁFICOS MÍNIMOS", 560, Color3.fromRGB(80, 80, 95), function()
     local ok = pcall(function()
         settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
         settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
@@ -966,6 +992,21 @@ conn(RunService.RenderStepped, function(dt)
                 spinButton.BackgroundColor3 = Color3.fromRGB(150, 85, 45)
                 notify("Giro 360° completado")
             end
+        end
+    end
+    if mirrorFollowing then
+        local targetChar = selected and selected.Character
+        local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+        local myChar = LocalPlayer.Character
+        if targetRoot and myChar and myChar:FindFirstChild("HumanoidRootPart") then
+            local seat = findMyVehicleSeat()
+            local mover = (seat and seat:FindFirstAncestorOfClass("Model")) or myChar
+            local offset = mover == myChar and 4 or 9
+            pcall(function() mover:PivotTo(targetRoot.CFrame * CFrame.new(0, 0, offset)) end)
+        else
+            mirrorFollowing = false
+            if mirrorButton then mirrorButton.Text = "PERSECUCIÓN ESPEJO: OFF"; mirrorButton.BackgroundColor3 = Color3.fromRGB(55, 105, 145) end
+            notify("Persecución espejo pausada: personaje no disponible")
         end
     end
     if following then
