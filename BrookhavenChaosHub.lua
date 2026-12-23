@@ -1,4 +1,4 @@
--- BROOKHAVEN CHAOS HUB v7.2
+-- BROOKHAVEN PRIME KAL-EL v8.0
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -57,24 +57,24 @@ local function set(obj, prop, value)
 end
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "BrookhavenChaosHub"
+gui.Name = "BrookhavenPrimeKalEl"
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 10000
 gui.Parent = PlayerGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0.56, 0, 0.78, 0)
-main.Position = UDim2.new(0.22, 0, 0.11, 0)
+main.Size = UDim2.new(0.72, 0, 0.84, 0)
+main.Position = UDim2.new(0.14, 0, 0.08, 0)
 main.BackgroundColor3 = Color3.fromRGB(13, 15, 22)
 main.BorderSizePixel = 0
 main.Active = true
 main.Parent = gui
 Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
 local border = Instance.new("UIStroke", main)
-border.Color = Color3.fromRGB(70, 190, 255)
+border.Color = Color3.fromRGB(205, 174, 105)
 border.Thickness = 2
 local mainGradient = Instance.new("UIGradient", main)
-mainGradient.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, Color3.fromRGB(23, 27, 42)), ColorSequenceKeypoint.new(1, Color3.fromRGB(10, 12, 18))})
+mainGradient.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, Color3.fromRGB(27, 27, 29)), ColorSequenceKeypoint.new(1, Color3.fromRGB(5, 5, 6))})
 mainGradient.Rotation = 35
 
 local content
@@ -93,9 +93,9 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN CHAOS  •  v7.2", 7, 28, 16)
+local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.0", 7, 28, 16)
 title.Active = true
-title.TextColor3 = Color3.fromRGB(105, 210, 255)
+title.TextColor3 = Color3.fromRGB(230, 204, 145)
 local minimize = Instance.new("TextButton")
 minimize.Size = UDim2.fromOffset(30, 26)
 minimize.Position = UDim2.new(1, -40, 0, 7)
@@ -227,13 +227,13 @@ local function button(text, y, color, callback)
     b.Parent = content
     Instance.new("UICorner", b).CornerRadius = UDim.new(0, 9)
     local outline = Instance.new("UIStroke", b)
-    outline.Color = Color3.fromRGB(105, 135, 175)
+    outline.Color = Color3.fromRGB(190, 165, 110)
     outline.Transparency = 0.62
     outline.Thickness = 1
     local gradient = Instance.new("UIGradient", b)
     gradient.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, color:Lerp(Color3.fromRGB(255,255,255), 0.12)),
-        ColorSequenceKeypoint.new(1, color:Lerp(Color3.fromRGB(0,0,0), 0.18))
+        ColorSequenceKeypoint.new(0, color:Lerp(Color3.fromRGB(255,255,255), 0.06)),
+        ColorSequenceKeypoint.new(1, color:Lerp(Color3.fromRGB(0,0,0), 0.32))
     })
     gradient.Rotation = 90
     conn(b.Activated, callback)
@@ -427,6 +427,83 @@ local function findMyVehicleSeat()
     end
     return nil
 end
+
+local escapeCooldown = 0
+local escapeButton
+local function chooseRandomSafeSpot()
+    local candidates = {}
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("BasePart") and obj.Anchored and obj.CanCollide
+            and obj.Size.X >= 14 and obj.Size.Z >= 14 and obj.Size.Y <= 8 then
+            local model = obj:FindFirstAncestorOfClass("Model")
+            if not (model and model:FindFirstChildOfClass("Humanoid")) then
+                table.insert(candidates, obj)
+            end
+        end
+    end
+    if #candidates == 0 then return nil end
+    for attempt = 1, math.min(90, #candidates * 2) do
+        local part = candidates[math.random(1, #candidates)]
+        if part and part.Parent then
+            local localX = (math.random() - 0.5) * part.Size.X * 0.62
+            local localZ = (math.random() - 0.5) * part.Size.Z * 0.62
+            local point = part.CFrame:PointToWorldSpace(Vector3.new(localX, part.Size.Y / 2 + 4, localZ))
+            local clear = true
+            for _, player in ipairs(Players:GetPlayers()) do
+                if player ~= LocalPlayer then
+                    local otherRoot = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+                    if otherRoot and (otherRoot.Position - point).Magnitude < 24 then
+                        clear = false
+                        break
+                    end
+                end
+            end
+            if clear then return point end
+        end
+    end
+    return nil
+end
+
+escapeButton = button("ESCAPE ALEATORIO: IR A ZONA SEGURA", 321, Color3.fromRGB(105, 82, 38), function()
+    if os.clock() - escapeCooldown < 2.5 then
+        notify("Espera un momento antes de volver a escapar")
+        return
+    end
+    local character = LocalPlayer.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not character or not humanoid or not root or humanoid.Health <= 0 then
+        notify("Tu personaje no está disponible")
+        return
+    end
+    escapeCooldown = os.clock()
+    local destination = chooseRandomSafeSpot()
+    if not destination then
+        notify("No encontré una superficie amplia y segura en esta zona")
+        return
+    end
+    local seat = findMyVehicleSeat()
+    local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
+    if vehicle then
+        local pivot = vehicle:GetPivot()
+        pcall(function()
+            vehicle:PivotTo(CFrame.new(destination + Vector3.new(0, 3, 0)) * pivot.Rotation)
+            for _, item in ipairs(vehicle:GetDescendants()) do
+                if item:IsA("BasePart") then
+                    item.AssemblyLinearVelocity = Vector3.zero
+                    item.AssemblyAngularVelocity = Vector3.zero
+                end
+            end
+        end)
+        notify("Escape ejecutado con tu vehículo; la replicación depende del servidor")
+    else
+        local pivot = character:GetPivot()
+        character:PivotTo(CFrame.new(destination) * pivot.Rotation)
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        notify("Te moviste a una zona aleatoria del mapa")
+    end
+end)
 
 local function stopDriving(message)
     drivingMode = nil
@@ -629,19 +706,32 @@ table.insert(optimizerRestorers, function()
     if qualityOriginal ~= nil then pcall(function() settings().Rendering.QualityLevel = qualityOriginal end) end
     if meshDetailOriginal ~= nil then pcall(function() settings().Rendering.MeshPartDetailLevel = meshDetailOriginal end) end
 end)
-local qualityButton = button("CALIDAD MÍNIMA: OFF", 983, Color3.fromRGB(80, 80, 95), function()
-    lowQualityOn = not lowQualityOn
-    pcall(function()
-        if qualityOriginal == nil then
+local renderPreset = 1
+local renderLevels = {
+    {quality = Enum.QualityLevel.Level01, label = "BAJA"},
+    {quality = Enum.QualityLevel.Level05, label = "MEDIA"},
+    {quality = Enum.QualityLevel.Level10, label = "ALTA"}
+}
+local qualityButton = button("RENDER / CALIDAD: BAJA", 983, Color3.fromRGB(95, 78, 42), function()
+    if qualityOriginal == nil then
+        pcall(function()
             qualityOriginal = settings().Rendering.QualityLevel
             meshDetailOriginal = settings().Rendering.MeshPartDetailLevel
+        end)
+    end
+    renderPreset = (renderPreset % #renderLevels) + 1
+    local preset = renderLevels[renderPreset]
+    local ok = pcall(function()
+        settings().Rendering.QualityLevel = preset.quality
+        if renderPreset == 1 then
+            settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
+        elseif meshDetailOriginal ~= nil then
+            settings().Rendering.MeshPartDetailLevel = meshDetailOriginal
         end
-        settings().Rendering.QualityLevel = lowQualityOn and Enum.QualityLevel.Level01 or qualityOriginal
-        settings().Rendering.MeshPartDetailLevel = lowQualityOn and Enum.MeshPartDetailLevel.Level01 or meshDetailOriginal
     end)
-    qualityButton.Text = "CALIDAD MÍNIMA: " .. (lowQualityOn and "ON" or "OFF")
-    qualityButton.BackgroundColor3 = lowQualityOn and Color3.fromRGB(155, 65, 75) or Color3.fromRGB(80, 80, 95)
-    notify(lowQualityOn and "Calidad mínima solicitada" or "Calidad gráfica restaurada")
+    qualityButton.Text = "RENDER / CALIDAD: " .. preset.label
+    qualityButton.BackgroundColor3 = renderPreset == 1 and Color3.fromRGB(55, 105, 75) or Color3.fromRGB(95, 78, 42)
+    notify(ok and ("Perfil gráfico " .. preset.label .. " solicitado; no cambia la resolución real") or "Roblox no permitió modificar el nivel gráfico")
 end)
 
 -- TURBO EXTREMO: modifica las propiedades del VehicleSeat local mientras conduces.
@@ -805,20 +895,11 @@ conn(UIS.InputEnded, function(input)
 end)
 
 
-local restoreButton = button("GRÁFICOS MÍNIMOS", 560, Color3.fromRGB(80, 80, 95), function()
-    local ok = pcall(function()
-        settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
-        settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
-    end)
-    set(Lighting, "GlobalShadows", false)
-    set(Lighting, "EnvironmentDiffuseScale", 0)
-    set(Lighting, "EnvironmentSpecularScale", 0)
-    notify(ok and "Calidad mínima solicitada" or "Algunos ajustes gráficos no están disponibles")
-end)
+-- Se eliminó el botón gráfico duplicado que se superponía con los controles de cámara.
 
 -- Compact panel with a native touch-scroll area for all controls.
-main.Size = UDim2.new(0.56, 0, 0.78, 0)
-main.Position = UDim2.new(0.22, 0, 0.11, 0)
+main.Size = UDim2.new(0.72, 0, 0.84, 0)
+main.Position = UDim2.new(0.14, 0, 0.08, 0)
 
 -- Drag by the title bar; touch supported.
 local dragging, dragInput, dragStart, startPos
@@ -842,7 +923,7 @@ conn(minimize.Activated, function()
     for _, child in ipairs(main:GetChildren()) do
         if child ~= title and child ~= minimize and child:IsA("GuiObject") then child.Visible = not minimized end
     end
-    main.Size = minimized and UDim2.new(0.56, 0, 0, 42) or UDim2.new(0.56, 0, 0.78, 0)
+    main.Size = minimized and UDim2.new(0.72, 0, 0, 42) or UDim2.new(0.72, 0, 0.84, 0)
     minimize.Text = minimized and "▢" or "—"
 end)
 
@@ -1037,4 +1118,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN HUB] v7.2 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN PRIME KAL-EL] v8.0 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
