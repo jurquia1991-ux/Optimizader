@@ -1787,14 +1787,14 @@ canoeSequence.stop = function(message)
     canoeSequence.active = false
     canoeSequence.token += 1
     if canoeSequence.button then
-        canoeSequenceButton.Text = "CANOA CELESTIAL: INICIAR"
-        canoeSequenceButton.BackgroundColor3 = Color3.fromRGB(55, 105, 145)
+        canoeSequence.button.Text = "CANOA CELESTIAL: INICIAR"
+        canoeSequence.button.BackgroundColor3 = Color3.fromRGB(55, 105, 145)
     end
     if message then notify(message) end
 end
 
-canoeSequenceButton = button("CANOA CELESTIAL: INICIAR", 1685, Color3.fromRGB(55, 105, 145), function()
-    if canoeSequenceActive then
+canoeSequence.button = button("CANOA CELESTIAL: INICIAR", 1685, Color3.fromRGB(55, 105, 145), function()
+    if canoeSequence.active then
         canoeSequence.stop("Secuencia detenida")
         return
     end
@@ -1818,21 +1818,21 @@ canoeSequenceButton = button("CANOA CELESTIAL: INICIAR", 1685, Color3.fromRGB(55
         return
     end
 
-    canoeSequenceActive = true
-    canoeSequenceToken += 1
-    local token = canoeSequenceToken
-    canoeSequenceButton.Text = "DETENER CANOA CELESTIAL"
-    canoeSequenceButton.BackgroundColor3 = Color3.fromRGB(165, 75, 65)
+    canoeSequence.active = true
+    canoeSequence.token += 1
+    local token = canoeSequence.token
+    canoeSequence.button.Text = "DETENER CANOA CELESTIAL"
+    canoeSequence.button.BackgroundColor3 = Color3.fromRGB(165, 75, 65)
 
     task.spawn(function()
         local function stillRunning()
-            return alive and canoeSequenceActive and token == canoeSequenceToken
+            return alive and canoeSequence.active and token == canoeSequence.token
         end
         local function finish(message)
-            if token == canoeSequenceToken then
-                canoeSequenceActive = false
-                canoeSequenceButton.Text = "CANOA CELESTIAL: INICIAR"
-                canoeSequenceButton.BackgroundColor3 = Color3.fromRGB(55, 105, 145)
+            if token == canoeSequence.token then
+                canoeSequence.active = false
+                canoeSequence.button.Text = "CANOA CELESTIAL: INICIAR"
+                canoeSequence.button.BackgroundColor3 = Color3.fromRGB(55, 105, 145)
                 if message then notify(message) end
             end
         end
@@ -2269,8 +2269,8 @@ end)
 local function cleanup()
     if not alive then return end
     alive = false
-    canoeSequenceActive = false
-    canoeSequenceToken += 1
+    canoeSequence.active = false
+    canoeSequence.token += 1
     following = false
     if freeCamera then stopFreeCamera() end
     if jumpBoostEnabled then setJumpBoostEnabled(false) end
