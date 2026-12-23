@@ -1,4 +1,4 @@
--- BROOKHAVEN PRIME KAL-EL v8.9.3
+-- BROOKHAVEN PRIME KAL-EL v8.9.4
 -- Vehicle systems use physical forces and require local network ownership
 -- for movement to replicate to other players. Server authority can still reject it.
 
@@ -129,7 +129,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.9.3", 7, 28, 16)
+local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.9.4", 7, 28, 16)
 title.Size = UDim2.new(1, -112, 0, 28)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(230, 204, 145)
@@ -1709,11 +1709,9 @@ sprintButton = button("SPRINT TÁCTICO: OFF", 1650, Color3.fromRGB(65, 90, 115),
 end)
 
 -- CANOA CELESTIAL: mueve únicamente el vehículo ocupado por el jugador local.
-local canoeSequenceActive = false
-local canoeSequenceToken = 0
-local canoeSequenceButton
+local canoeSequence = {active = false, token = 0, button = nil}
 
-local function getCanoeNamePriority(name)
+canoeSequence.getCanoeNamePriority = function(name)
     local lower = string.lower(name)
     if string.find(lower, "canoe", 1, true) or string.find(lower, "canoa", 1, true) then
         return 1
@@ -1726,12 +1724,12 @@ local function getCanoeNamePriority(name)
     return nil
 end
 
-local function findAvailableCanoe(myHumanoid)
+canoeSequence.findAvailableCanoe = function(myHumanoid)
     local candidates = {}
     local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
     for _, obj in ipairs(Workspace:GetDescendants()) do
         if obj:IsA("Model") then
-            local priority = getCanoeNamePriority(obj.Name)
+            local priority = canoeSequence.getCanoeNamePriority(obj.Name)
             if priority then
                 local seat = obj:FindFirstChildWhichIsA("VehicleSeat", true)
                     or obj:FindFirstChildWhichIsA("Seat", true)
@@ -1755,7 +1753,7 @@ local function findAvailableCanoe(myHumanoid)
     return candidates[1]
 end
 
-local function findHighestMapSurface(excludedModel)
+canoeSequence.findHighestMapSurface = function(excludedModel)
     local bestPart, bestTop = nil, -math.huge
     for _, obj in ipairs(Workspace:GetDescendants()) do
         if obj:IsA("BasePart") and obj.Anchored and obj.CanCollide
@@ -1785,10 +1783,10 @@ local function findHighestMapSurface(excludedModel)
     return point
 end
 
-local function stopCanoeSequence(message)
-    canoeSequenceActive = false
-    canoeSequenceToken += 1
-    if canoeSequenceButton then
+canoeSequence.stop = function(message)
+    canoeSequence.active = false
+    canoeSequence.token += 1
+    if canoeSequence.button then
         canoeSequenceButton.Text = "CANOA CELESTIAL: INICIAR"
         canoeSequenceButton.BackgroundColor3 = Color3.fromRGB(55, 105, 145)
     end
@@ -1797,7 +1795,7 @@ end
 
 canoeSequenceButton = button("CANOA CELESTIAL: INICIAR", 1685, Color3.fromRGB(55, 105, 145), function()
     if canoeSequenceActive then
-        stopCanoeSequence("Secuencia detenida")
+        canoeSequence.stop("Secuencia detenida")
         return
     end
     if not selected or not selected.Parent then
@@ -1814,7 +1812,7 @@ canoeSequenceButton = button("CANOA CELESTIAL: INICIAR", 1685, Color3.fromRGB(55
         return
     end
 
-    local candidate = findAvailableCanoe(myHumanoid)
+    local candidate = canoeSequence.findAvailableCanoe(myHumanoid)
     if not candidate then
         notify("No encontré una canoa libre en el mapa; primero debe estar disponible")
         return
@@ -1887,7 +1885,7 @@ canoeSequenceButton = button("CANOA CELESTIAL: INICIAR", 1685, Color3.fromRGB(55
             return
         end
 
-        local highestPoint = findHighestMapSurface(vehicle)
+        local highestPoint = canoeSequence.findHighestMapSurface(vehicle)
         if not highestPoint then
             finish("No encontré una superficie elevada y segura en el mapa")
             return
@@ -2310,4 +2308,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN PRIME KAL-EL] v8.9.3 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN PRIME KAL-EL] v8.9.4 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
