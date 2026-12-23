@@ -1,4 +1,4 @@
--- BROOKHAVEN PRIME KAL-EL v8.9.0
+-- BROOKHAVEN PRIME KAL-EL v8.9.1
 -- Vehicle systems use physical forces and require local network ownership
 -- for movement to replicate to other players. Server authority can still reject it.
 
@@ -114,7 +114,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.9.0", 7, 28, 16)
+local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.9.1", 7, 28, 16)
 title.Size = UDim2.new(1, -112, 0, 28)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(230, 204, 145)
@@ -844,8 +844,14 @@ local function makePropertyToggle(text, y, color, getObjects, property, enabledV
                     local ok, value = pcall(function() return obj[property] end)
                     if ok then originals[obj] = value end
                 end
+                local targetValue
+                if active then
+                    targetValue = enabledValue
+                else
+                    targetValue = originals[obj]
+                end
                 pcall(function()
-                    obj[property] = active and enabledValue or originals[obj]
+                    obj[property] = targetValue
                 end)
             end
         end
@@ -895,7 +901,11 @@ local terrainButton = button("DECORACIÓN DEL TERRENO: OFF", 913, Color3.fromRGB
     terrainDecorationOn = not terrainDecorationOn
     pcall(function()
         if terrainDecorationOriginal == nil then terrainDecorationOriginal = terrain.Decoration end
-        terrain.Decoration = terrainDecorationOn and false or terrainDecorationOriginal
+        if terrainDecorationOn then
+            terrain.Decoration = false
+        else
+            terrain.Decoration = terrainDecorationOriginal
+        end
     end)
     terrainButton.Text = "DECORACIÓN DEL TERRENO: " .. (terrainDecorationOn and "ON" or "OFF")
     terrainButton.BackgroundColor3 = terrainDecorationOn and Color3.fromRGB(155, 65, 75) or Color3.fromRGB(45, 105, 80)
@@ -2056,4 +2066,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN PRIME KAL-EL] v8.9.0 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN PRIME KAL-EL] v8.9.1 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
