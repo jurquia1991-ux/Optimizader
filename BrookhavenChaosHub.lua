@@ -1,4 +1,4 @@
--- BROOKHAVEN PRIME KAL-EL v8.5
+-- BROOKHAVEN PRIME KAL-EL v8.6
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -93,7 +93,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.5", 7, 28, 16)
+local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.6", 7, 28, 16)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(230, 204, 145)
 local minimize = Instance.new("TextButton")
@@ -116,7 +116,7 @@ content.BorderSizePixel = 0
 content.ScrollBarThickness = 5
 content.ScrollBarImageColor3 = Color3.fromRGB(165, 105, 235)
 content.ScrollingDirection = Enum.ScrollingDirection.Y
-content.CanvasSize = UDim2.fromOffset(0, 1390)
+content.CanvasSize = UDim2.fromOffset(0, 1445)
 content.Active = true
 content.Parent = main
 
@@ -895,43 +895,98 @@ conn(UIS.InputEnded, function(input)
 end)
 
 
--- VUELO VEHICULAR: mueve el vehículo que estás conduciendo y mantiene al personaje sentado.
+-- VUELO VEHICULAR FÍSICO: aplica fuerzas al conjunto del vehículo, no lo teletransporta.
 local vehicleFlight = false
-local vehicleFlightSpeedIndex = 3
-local vehicleFlightSpeeds = {35, 60, 90, 130, 170}
+local vehicleFlightSpeed = 90
+local vehicleFlightMinSpeed, vehicleFlightMaxSpeed, vehicleFlightStep = 20, 300, 10
 local vehicleFlightControls = {Forward=false, Back=false, Left=false, Right=false, Up=false, Down=false}
-local vehicleFlightButton, vehicleSpeedButton
+local vehicleFlightRoot, vehicleFlightVelocity, vehicleFlightGyro, vehicleFlightModel
 local vehicleFlightYaw = 0
+local vehicleFlightButton, vehicleSpeedLabel
 local function stopVehicleFlight(message)
     vehicleFlight = false
+    if vehicleFlightVelocity then pcall(function() vehicleFlightVelocity:Destroy() end) end
+    if vehicleFlightGyro then pcall(function() vehicleFlightGyro:Destroy() end) end
+    vehicleFlightVelocity, vehicleFlightGyro = nil, nil
+    vehicleFlightRoot, vehicleFlightModel = nil, nil
     for key in pairs(vehicleFlightControls) do vehicleFlightControls[key] = false end
     if vehicleFlightButton then
-        vehicleFlightButton.Text = "VUELO VEHICULAR: OFF"
+        vehicleFlightButton.Text = "VUELO VEHICULAR FÍSICO: OFF"
         vehicleFlightButton.BackgroundColor3 = Color3.fromRGB(35, 105, 155)
     end
     if message then notify(message) end
 end
-vehicleFlightButton = button("VUELO VEHICULAR: OFF", 1195, Color3.fromRGB(35, 105, 155), function()
-    if vehicleFlight then stopVehicleFlight("Vuelo vehicular detenido"); return end
+
+vehicleFlightButton = button("VUELO VEHICULAR FÍSICO: OFF", 1195, Color3.fromRGB(35, 105, 155), function()
+    if vehicleFlight then
+        stopVehicleFlight("Vuelo vehicular detenido; fuerzas retiradas")
+        return
+    end
     local seat = findMyVehicleSeat()
     local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
-    if not seat or not vehicle then
+    local root = seat and (seat.AssemblyRootPart or seat)
+    if not seat or not vehicle or not root then
         notify("Súbete al asiento del conductor primero")
         return
     end
-    local pivot = vehicle:GetPivot()
-    local look = pivot.LookVector
+    if root.Anchored then
+        notify("Este vehículo está anclado y no puede recibir fuerzas de vuelo")
+        return
+    end
+    local ok, err = pcall(function()
+        vehicleFlightVelocity = Instance.new("BodyVelocity")
+        vehicleFlightVelocity.Name = "BrookhavenPrimeVehicleFlightVelocity"
+        vehicleFlightVelocity.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+        vehicleFlightVelocity.P = 50000
+        vehicleFlightVelocity.Velocity = Vector3.zero
+        vehicleFlightVelocity.Parent = root
+
+        vehicleFlightGyro = Instance.new("BodyGyro")
+        vehicleFlightGyro.Name = "BrookhavenPrimeVehicleFlightGyro"
+        vehicleFlightGyro.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
+        vehicleFlightGyro.P = 50000
+        vehicleFlightGyro.D = 1800
+        vehicleFlightGyro.CFrame = root.CFrame
+        vehicleFlightGyro.Parent = root
+    end)
+    if not ok then
+        if vehicleFlightVelocity then pcall(function() vehicleFlightVelocity:Destroy() end) end
+        if vehicleFlightGyro then pcall(function() vehicleFlightGyro:Destroy() end) end
+        vehicleFlightVelocity, vehicleFlightGyro = nil, nil
+        notify("No se pudieron aplicar las fuerzas al vehículo: " .. tostring(err))
+        return
+    end
+    local look = root.CFrame.LookVector
     vehicleFlightYaw = math.atan2(-look.X, -look.Z)
+    vehicleFlightRoot, vehicleFlightModel = root, vehicle
     vehicleFlight = true
-    vehicleFlightButton.Text = "VUELO VEHICULAR: ON"
+    vehicleFlightButton.Text = "VUELO VEHICULAR FÍSICO: ON"
     vehicleFlightButton.BackgroundColor3 = Color3.fromRGB(35, 155, 115)
-    notify("Vuelo vehicular activo; tu personaje permanece en el asiento")
+    notify("Fuerzas de vuelo activadas en el coche. Usa los controles de abajo.")
 end)
-vehicleSpeedButton = button("VELOCIDAD AÉREA: 90", 1230, Color3.fromRGB(105, 78, 38), function()
-    vehicleFlightSpeedIndex = vehicleFlightSpeedIndex % #vehicleFlightSpeeds + 1
-    vehicleSpeedButton.Text = "VELOCIDAD AÉREA: " .. vehicleFlightSpeeds[vehicleFlightSpeedIndex]
-    notify("Velocidad aérea: " .. vehicleFlightSpeeds[vehicleFlightSpeedIndex])
-end)
+
+vehicleSpeedLabel = label("VELOCIDAD DE VUELO: " .. vehicleFlightSpeed, 1230, 22, 12)
+vehicleSpeedLabel.TextColor3 = Color3.fromRGB(255, 220, 130)
+local function vehicleSpeedButton(text, x, change)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0.5, -15, 0, 27)
+    b.Position = UDim2.fromOffset(x, 1255)
+    b.BackgroundColor3 = Color3.fromRGB(105, 78, 38)
+    b.TextColor3 = Color3.new(1, 1, 1)
+    b.Text = text
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 12
+    b.Parent = content
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
+    conn(b.Activated, function()
+        vehicleFlightSpeed = math.clamp(vehicleFlightSpeed + change, vehicleFlightMinSpeed, vehicleFlightMaxSpeed)
+        vehicleSpeedLabel.Text = "VELOCIDAD DE VUELO: " .. vehicleFlightSpeed
+        notify("Velocidad aérea ajustada a " .. vehicleFlightSpeed)
+    end)
+end
+vehicleSpeedButton("− MÁS LENTO", 10, -vehicleFlightStep)
+vehicleSpeedButton("+ MÁS RÁPIDO", 10 + (main.AbsoluteSize.X / 2) - 15, vehicleFlightStep)
+
 local function vehicleFlightMoveButton(text, x, y, key)
     local b = Instance.new("TextButton")
     b.Size = UDim2.new(0.5, -15, 0, 29)
@@ -955,12 +1010,12 @@ local function vehicleFlightMoveButton(text, x, y, key)
         end
     end)
 end
-vehicleFlightMoveButton("↑ AVANZAR", 10, 1265, "Forward")
-vehicleFlightMoveButton("↓ RETROCEDER", 10 + (main.AbsoluteSize.X / 2) - 15, 1265, "Back")
-vehicleFlightMoveButton("← IZQUIERDA", 10, 1299, "Left")
-vehicleFlightMoveButton("DERECHA →", 10 + (main.AbsoluteSize.X / 2) - 15, 1299, "Right")
-vehicleFlightMoveButton("SUBIR", 10, 1333, "Up")
-vehicleFlightMoveButton("BAJAR", 10 + (main.AbsoluteSize.X / 2) - 15, 1333, "Down")
+vehicleFlightMoveButton("↑ ACELERAR / AVANZAR", 10, 1290, "Forward")
+vehicleFlightMoveButton("↓ RETROCEDER", 10 + (main.AbsoluteSize.X / 2) - 15, 1290, "Back")
+vehicleFlightMoveButton("↶ GIRAR IZQUIERDA", 10, 1324, "Left")
+vehicleFlightMoveButton("GIRAR DERECHA ↷", 10 + (main.AbsoluteSize.X / 2) - 15, 1324, "Right")
+vehicleFlightMoveButton("SUBIR", 10, 1358, "Up")
+vehicleFlightMoveButton("BAJAR", 10 + (main.AbsoluteSize.X / 2) - 15, 1358, "Down")
 
 -- Se eliminó el botón gráfico duplicado que se superponía con los controles de cámara.
 
@@ -1017,31 +1072,27 @@ conn(RunService.RenderStepped, function(dt)
     end
     if vehicleFlight then
         local seat = findMyVehicleSeat()
-        local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
-        if not seat or not vehicle then
-            stopVehicleFlight("Vuelo vehicular detenido: vuelve al asiento del conductor")
+        local currentRoot = seat and (seat.AssemblyRootPart or seat)
+        if not seat or not currentRoot or currentRoot ~= vehicleFlightRoot
+            or not vehicleFlightModel or not vehicleFlightModel.Parent
+            or not vehicleFlightVelocity or not vehicleFlightGyro then
+            stopVehicleFlight("Vuelo detenido: el asiento o el conjunto del coche cambió")
         else
-            local cam = Workspace.CurrentCamera
-            local basis = cam and cam.CFrame or vehicle:GetPivot()
+            -- La fuerza mantiene el coche suspendido incluso sin pulsar controles.
+            local turnRate = math.rad(105) * math.min(dt, 0.05)
+            if vehicleFlightControls.Left then vehicleFlightYaw += turnRate end
+            if vehicleFlightControls.Right then vehicleFlightYaw -= turnRate end
+
+            local forward = Vector3.new(-math.sin(vehicleFlightYaw), 0, -math.cos(vehicleFlightYaw))
             local move = Vector3.zero
-            if vehicleFlightControls.Forward then move += basis.LookVector end
-            if vehicleFlightControls.Back then move -= basis.LookVector end
-            if vehicleFlightControls.Right then move += basis.RightVector end
-            if vehicleFlightControls.Left then move -= basis.RightVector end
+            if vehicleFlightControls.Forward then move += forward end
+            if vehicleFlightControls.Back then move -= forward end
             if vehicleFlightControls.Up then move += Vector3.new(0, 1, 0) end
             if vehicleFlightControls.Down then move -= Vector3.new(0, 1, 0) end
-            if move.Magnitude > 0 then
-                local pivot = vehicle:GetPivot()
-                local nextPosition = pivot.Position + move.Unit * vehicleFlightSpeeds[vehicleFlightSpeedIndex] * math.min(dt, 0.05)
-                local facing = Vector3.new(move.X, 0, move.Z)
-                local nextCFrame
-                if facing.Magnitude > 0.05 then
-                    nextCFrame = CFrame.lookAt(nextPosition, nextPosition + facing.Unit)
-                else
-                    nextCFrame = CFrame.new(nextPosition) * (pivot - pivot.Position)
-                end
-                pcall(function() vehicle:PivotTo(nextCFrame) end)
-            end
+
+            local targetVelocity = move.Magnitude > 0 and move.Unit * vehicleFlightSpeed or Vector3.zero
+            vehicleFlightVelocity.Velocity = targetVelocity
+            vehicleFlightGyro.CFrame = CFrame.new(vehicleFlightRoot.Position) * CFrame.Angles(0, vehicleFlightYaw, 0)
         end
     end
     if flightEnabled then
@@ -1215,4 +1266,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN PRIME KAL-EL] v8.5 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN PRIME KAL-EL] v8.6 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
