@@ -1,4 +1,4 @@
--- BROOKHAVEN CHAOS HUB v7.0
+-- BROOKHAVEN CHAOS HUB v7.1
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -95,7 +95,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN CHAOS  •  v7.0", 7, 28, 16)
+local title = label("BROOKHAVEN CHAOS  •  v7.1", 7, 28, 16)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(105, 210, 255)
 local minimize = Instance.new("TextButton")
@@ -1177,18 +1177,67 @@ conn(RunService.RenderStepped, function(dt)
     end
 
     if #portalPair == 2 and os.clock() >= portalCooldown then
-        local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-        if root then
+        local character = LocalPlayer.Character
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        local seat = humanoid and findMyVehicleSeat()
+        local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
+        local traveller = vehicle or character
+        local boundsCF, boundsSize
+        if vehicle then
+            local ok, cf, size = pcall(function() return vehicle:GetBoundingBox() end)
+            if ok then boundsCF, boundsSize = cf, size end
+        elseif root then
+            boundsCF, boundsSize = root.CFrame, Vector3.new(2, 5, 2)
+        end
+
+        if traveller and boundsCF and boundsSize then
             for i = 1, 2 do
                 local entry = portalPair[i]
                 local exitPortal = portalPair[i == 1 and 2 or 1]
-                local offset = root.Position - entry.position
+                local offset = boundsCF.Position - entry.position
                 local depth = offset:Dot(entry.normal)
                 local planar = offset - entry.normal * depth
-                if math.abs(depth) < 2.3 and planar.Magnitude < 4.1 then
-                    local destination = exitPortal.position + exitPortal.normal * 5
-                    root.CFrame = CFrame.lookAt(destination, destination + exitPortal.normal)
-                    root.AssemblyLinearVelocity = Vector3.zero
+                local projectedHalfWidth = 0.5 * (
+                    boundsSize.X * math.abs(boundsCF.RightVector:Dot(entry.right)) +
+                    boundsSize.Y * math.abs(boundsCF.UpVector:Dot(entry.right)) +
+                    boundsSize.Z * math.abs(boundsCF.LookVector:Dot(entry.right))
+                )
+                local projectedHalfHeight = 0.5 * (
+                    boundsSize.X * math.abs(boundsCF.RightVector:Dot(entry.up)) +
+                    boundsSize.Y * math.abs(boundsCF.UpVector:Dot(entry.up)) +
+                    boundsSize.Z * math.abs(boundsCF.LookVector:Dot(entry.up))
+                )
+                local projectedHalfDepth = 0.5 * (
+                    boundsSize.X * math.abs(boundsCF.RightVector:Dot(entry.normal)) +
+                    boundsSize.Y * math.abs(boundsCF.UpVector:Dot(entry.normal)) +
+                    boundsSize.Z * math.abs(boundsCF.LookVector:Dot(entry.normal))
+                )
+                local fitsPortal = planar.Magnitude + math.max(projectedHalfWidth, projectedHalfHeight) < 4.35
+                local nearPlane = math.abs(depth) < math.max(1.5, projectedHalfDepth + 0.5)
+
+                if fitsPortal and nearPlane then
+                    local entryFrame = CFrame.fromMatrix(entry.position, entry.right, entry.up, entry.normal)
+                    local exitFrame = CFrame.fromMatrix(exitPortal.position, exitPortal.right, exitPortal.up, exitPortal.normal)
+                    local transfer = CFrame.new(exitPortal.normal * 5) * exitFrame * CFrame.Angles(0, math.pi, 0) * entryFrame:Inverse()
+                    local destinationPivot = transfer * traveller:GetPivot()
+                    pcall(function() traveller:PivotTo(destinationPivot) end)
+
+                    if vehicle then
+                        for _, part in ipairs(vehicle:GetDescendants()) do
+                            if part:IsA("BasePart") then
+                                pcall(function()
+                                    part.AssemblyLinearVelocity = Vector3.zero
+                                    part.AssemblyAngularVelocity = Vector3.zero
+                                end)
+                            end
+                        end
+                        notify("Vehículo enviado al otro portal; pasajeros pueden viajar con él si el juego replica el asiento.")
+                    elseif root then
+                        root.AssemblyLinearVelocity = Vector3.zero
+                        root.AssemblyAngularVelocity = Vector3.zero
+                        notify("Has cruzado al otro portal.")
+                    end
                     portalCooldown = os.clock() + 1.4
                     break
                 end
@@ -1240,4 +1289,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN HUB] v7.0 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN HUB] v7.1 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
