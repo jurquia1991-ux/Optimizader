@@ -1,4 +1,4 @@
--- BROOKHAVEN PRIME KAL-EL v8.9.1
+-- BROOKHAVEN PRIME KAL-EL v8.9.2
 -- Vehicle systems use physical forces and require local network ownership
 -- for movement to replicate to other players. Server authority can still reject it.
 
@@ -8,11 +8,26 @@ local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
 local PathfindingService = game:GetService("PathfindingService")
 local UIS = game:GetService("UserInputService")
+-- Espera a que Roblox termine de cargar el cliente antes de crear la interfaz.
+if not game:IsLoaded() then
+    game.Loaded:Wait()
+end
 local LocalPlayer = Players.LocalPlayer
-local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+while not LocalPlayer do
+    task.wait(0.1)
+    LocalPlayer = Players.LocalPlayer
+end
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui", 15)
+if not PlayerGui then
+    warn("[BROOKHAVEN PRIME KAL-EL] No se encontró PlayerGui; ejecuta el script dentro de una partida.")
+    return
+end
 
-local old = PlayerGui:FindFirstChild("BrookhavenChaosHub")
-if old then old:Destroy() end
+-- Evita duplicados al volver a ejecutar el loader.
+for _, guiName in ipairs({"BrookhavenChaosHub", "BrookhavenPrimeKalEl"}) do
+    local old = PlayerGui:FindFirstChild(guiName)
+    if old then old:Destroy() end
+end
 
 local alive, minimized = true, false
 local notify
@@ -114,7 +129,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.9.1", 7, 28, 16)
+local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.9.2", 7, 28, 16)
 title.Size = UDim2.new(1, -112, 0, 28)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(230, 204, 145)
@@ -2066,4 +2081,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN PRIME KAL-EL] v8.9.1 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN PRIME KAL-EL] v8.9.2 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
