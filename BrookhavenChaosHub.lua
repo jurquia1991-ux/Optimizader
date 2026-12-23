@@ -1,4 +1,4 @@
--- BROOKHAVEN PRIME KAL-EL v8.8.1
+-- BROOKHAVEN PRIME KAL-EL v8.8.2
 -- Vehicle systems use physical forces and require local network ownership
 -- for movement to replicate to other players. Server authority can still reject it.
 
@@ -110,7 +110,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.8.1", 7, 28, 16)
+local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.8.2", 7, 28, 16)
 title.Size = UDim2.new(1, -112, 0, 28)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(230, 204, 145)
@@ -1412,6 +1412,7 @@ local function startVehicleRescue()
     if rescueActive then stopVehicleRescue("Rescate cancelado"); return end
     local seat = findMyVehicleSeat()
     local vehicle = seat and seat:FindFirstAncestorOfClass("Model") or lastDrivenVehicle
+    if seat and vehicle then lastDrivenVehicle = vehicle end
     if not vehicle or not vehicle.Parent then
         notify("Conduce el vehículo primero; el rescate conserva el último coche utilizado")
         return
@@ -1606,12 +1607,6 @@ conn(RunService.RenderStepped, function(dt)
             cam.CFrame = CFrame.new(freeCameraPosition) * rotation
         end
     end
-    local seatedNow = findMyVehicleSeat()
-    if seatedNow then
-        local occupiedModel = seatedNow:FindFirstAncestorOfClass("Model")
-        if occupiedModel then lastDrivenVehicle = occupiedModel end
-    end
-
     if drivingMode then
         local seat = findMyVehicleSeat()
         local root = seat and (seat.AssemblyRootPart or seat)
@@ -1843,4 +1838,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN PRIME KAL-EL] v8.8.1 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN PRIME KAL-EL] v8.8.2 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
