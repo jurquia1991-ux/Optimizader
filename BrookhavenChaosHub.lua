@@ -1,4 +1,4 @@
--- BROOKHAVEN PRIME KAL-EL v8.3
+-- BROOKHAVEN PRIME KAL-EL v8.4
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -93,7 +93,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.3", 7, 28, 16)
+local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.4", 7, 28, 16)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(230, 204, 145)
 local minimize = Instance.new("TextButton")
@@ -116,7 +116,7 @@ content.BorderSizePixel = 0
 content.ScrollBarThickness = 5
 content.ScrollBarImageColor3 = Color3.fromRGB(165, 105, 235)
 content.ScrollingDirection = Enum.ScrollingDirection.Y
-content.CanvasSize = UDim2.fromOffset(0, 1365)
+content.CanvasSize = UDim2.fromOffset(0, 1315)
 content.Active = true
 content.Parent = main
 
@@ -794,55 +794,6 @@ turboButton = button("SUPER VELOCIDAD: OFF", 1018, Color3.fromRGB(155, 95, 35), 
 end)
 
 
--- MANIOBRAS EXTRA: afectan únicamente al personaje/vehículo local.
-local savedReturnCFrame = nil
-button("GUARDAR PUNTO DE REGRESO", 1194, Color3.fromRGB(65, 105, 125), function()
-    local char = LocalPlayer.Character
-    local root = char and char:FindFirstChild("HumanoidRootPart")
-    if not root then notify("Personaje no disponible"); return end
-    savedReturnCFrame = root.CFrame
-    notify("Punto de regreso guardado")
-end)
-
-button("REGRESO INSTANTÁNEO", 1229, Color3.fromRGB(105, 75, 135), function()
-    if not savedReturnCFrame then notify("Primero guarda un punto de regreso"); return end
-    local char = LocalPlayer.Character
-    local root = char and char:FindFirstChild("HumanoidRootPart")
-    if not char or not root then notify("Personaje no disponible"); return end
-    char:PivotTo(savedReturnCFrame)
-    root.AssemblyLinearVelocity = Vector3.zero
-    root.AssemblyAngularVelocity = Vector3.zero
-    notify("Regresaste a tu punto guardado")
-end)
-
-button("FRENO DE EMERGENCIA (TU AUTO)", 1264, Color3.fromRGB(145, 75, 45), function()
-    local seat = findMyVehicleSeat()
-    local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
-    if not vehicle then notify("Debes estar sentado en tu propio vehículo"); return end
-    for _, part in ipairs(vehicle:GetDescendants()) do
-        if part:IsA("BasePart") then
-            pcall(function()
-                part.AssemblyLinearVelocity = Vector3.zero
-                part.AssemblyAngularVelocity = Vector3.zero
-            end)
-        end
-    end
-    notify("Freno de emergencia aplicado; el servidor puede corregir la física")
-end)
-
-button("GIRO RÁPIDO 180° (TU AUTO)", 1299, Color3.fromRGB(105, 85, 45), function()
-    local seat = findMyVehicleSeat()
-    local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
-    if not vehicle then notify("Debes estar sentado en tu propio vehículo"); return end
-    local pivot = vehicle:GetPivot()
-    local position = pivot.Position
-    pcall(function()
-        vehicle:PivotTo(CFrame.new(position) * CFrame.Angles(0, math.pi, 0) * (pivot - position))
-    end)
-    notify("Giro de 180° solicitado")
-end)
-
-
 -- VUELO SUPERMAN: movimiento local del personaje con controles táctiles/teclado.
 local flightEnabled = false
 local flightRoot, flightHumanoid, flightVelocity, flightGyro
@@ -1167,4 +1118,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN PRIME KAL-EL] v8.3 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN PRIME KAL-EL] v8.4 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
