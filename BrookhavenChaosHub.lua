@@ -1,4 +1,4 @@
--- BROOKHAVEN PRIME KAL-EL v8.0
+-- BROOKHAVEN PRIME KAL-EL v8.1
 -- Real client-side tools: player picker, local highlight, own-character teleport,
 -- emergency jump, FPS monitor and reversible local graphics reductions.
 -- It cannot force another player's character or guarantee vehicle replication.
@@ -93,7 +93,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.0", 7, 28, 16)
+local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.1", 7, 28, 16)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(230, 204, 145)
 local minimize = Instance.new("TextButton")
@@ -767,6 +767,23 @@ local function applyTurbo(seat)
 end
 turboButton = button("SUPER VELOCIDAD: OFF", 1018, Color3.fromRGB(155, 95, 35), function()
     turboEnabled = not turboEnabled
+    if vehicleNoclip then
+        local seat = findMyVehicleSeat()
+        local currentVehicle = seat and seat:FindFirstAncestorOfClass("Model")
+        if currentVehicle ~= noclipVehicle then
+            restoreVehicleNoclip()
+            if currentVehicle then
+                applyVehicleNoclip(currentVehicle)
+            else
+                vehicleNoclip = false
+                noclipButton.Text = "ATRAVESAR OBJETOS: OFF"
+                noclipButton.BackgroundColor3 = Color3.fromRGB(105, 75, 45)
+                notify("Noclip apagado: ya no estás en el vehículo")
+            end
+        else
+            applyVehicleNoclip(noclipVehicle)
+        end
+    end
     if turboEnabled then
         local seat = findMyVehicleSeat()
         if not seat then
@@ -793,6 +810,60 @@ turboButton = button("SUPER VELOCIDAD: OFF", 1018, Color3.fromRGB(155, 95, 35), 
     end
 end)
 
+
+-- NOCLIP VEHICULAR: desactiva/restaura colisiones locales de las piezas de tu vehículo.
+-- Es un cambio del cliente; el servidor puede seguir aplicando colisiones.
+local vehicleNoclip = false
+local noclipVehicle = nil
+local noclipOriginals = setmetatable({}, {__mode = "k"})
+local noclipButton
+local function restoreVehicleNoclip()
+    for part, original in pairs(noclipOriginals) do
+        if part and part.Parent then
+            pcall(function() part.CanCollide = original end)
+        end
+        noclipOriginals[part] = nil
+    end
+    noclipVehicle = nil
+end
+local function applyVehicleNoclip(vehicle)
+    if not vehicle or not vehicle.Parent then return false end
+    for _, obj in ipairs(vehicle:GetDescendants()) do
+        if obj:IsA("BasePart") then
+            if noclipOriginals[obj] == nil then
+                noclipOriginals[obj] = obj.CanCollide
+            end
+            pcall(function() obj.CanCollide = false end)
+        end
+    end
+    noclipVehicle = vehicle
+    return true
+end
+noclipButton = button("ATRAVESAR OBJETOS: OFF", 1194, Color3.fromRGB(105, 75, 45), function()
+    if vehicleNoclip then
+        vehicleNoclip = false
+        restoreVehicleNoclip()
+        noclipButton.Text = "ATRAVESAR OBJETOS: OFF"
+        noclipButton.BackgroundColor3 = Color3.fromRGB(105, 75, 45)
+        notify("Colisiones originales del vehículo restauradas")
+        return
+    end
+    local seat = findMyVehicleSeat()
+    local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
+    if not vehicle then
+        notify("Siéntate primero en tu vehículo")
+        return
+    end
+    vehicleNoclip = true
+    if applyVehicleNoclip(vehicle) then
+        noclipButton.Text = "ATRAVESAR OBJETOS: ON"
+        noclipButton.BackgroundColor3 = Color3.fromRGB(45, 135, 90)
+        notify("Noclip local activado; el servidor puede mantener colisiones")
+    else
+        vehicleNoclip = false
+        notify("No se pudo aplicar al vehículo")
+    end
+end)
 
 -- VUELO SUPERMAN: movimiento local del personaje con controles táctiles/teclado.
 local flightEnabled = false
@@ -1099,6 +1170,9 @@ local function cleanup()
     if flightEnabled then stopFlight() end
     spinningVehicle = nil
     spinRemaining = 0
+    vehicleNoclip = false
+    restoreVehicleNoclip()
+    if noclipButton then noclipButton.Text = "ATRAVESAR OBJETOS: OFF" end
     turboEnabled = false
     restoreTurboSeat(turboSeat)
     turboSeat = nil
