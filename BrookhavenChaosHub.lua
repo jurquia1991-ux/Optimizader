@@ -1,4 +1,4 @@
--- BROOKHAVEN PRIME KAL-EL v8.8.3
+-- BROOKHAVEN PRIME KAL-EL v8.9.0
 -- Vehicle systems use physical forces and require local network ownership
 -- for movement to replicate to other players. Server authority can still reject it.
 
@@ -15,6 +15,9 @@ local old = PlayerGui:FindFirstChild("BrookhavenChaosHub")
 if old then old:Destroy() end
 
 local alive, minimized = true, false
+local notify
+local stopDriving
+local lastDrivenVehicle
 local selected, highlight = nil, nil
 local following = false
 local orbitAngle = 0
@@ -37,6 +40,7 @@ local FOLLOW_OFFSET = CFrame.new(0, 0, 4)
 local saved = setmetatable({}, {__mode = "k"})
 local effectsOn, cullOn = false, false
 local connections = {}
+local playerButtonConnections = {}
 
 local function conn(signal, fn)
     local c = signal:Connect(fn)
@@ -110,7 +114,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.8.3", 7, 28, 16)
+local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.9.0", 7, 28, 16)
 title.Size = UDim2.new(1, -112, 0, 28)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(230, 204, 145)
@@ -140,7 +144,7 @@ content.BorderSizePixel = 0
 content.ScrollBarThickness = 5
 content.ScrollBarImageColor3 = Color3.fromRGB(165, 105, 235)
 content.ScrollingDirection = Enum.ScrollingDirection.Y
-content.CanvasSize = UDim2.fromOffset(0, 1535)
+content.CanvasSize = UDim2.fromOffset(0, 1690)
 content.Active = true
 content.Parent = main
 
@@ -148,10 +152,10 @@ local fps = label("FPS: --  |  Frame: -- ms", 40, 22, 12)
 fps.TextColor3 = Color3.fromRGB(120, 255, 170)
 local networkStatus = label("PING: -- ms  |  PERSONAJE: --", 62, 22, 11)
 networkStatus.TextColor3 = Color3.fromRGB(150, 210, 255)
-local section = label("JUGADORES / VEHÍCULO", 70, 22, 12)
+local section = label("JUGADORES / JUGADOR", 84, 18, 12)
 section.TextColor3 = Color3.fromRGB(105, 210, 255)
 
-local selectedText = label("Objetivo: ninguno", 94, 22, 12)
+local selectedText = label("Objetivo: ninguno", 103, 15, 12)
 selectedText.TextColor3 = Color3.fromRGB(255, 220, 130)
 
 local list = Instance.new("ScrollingFrame")
@@ -200,6 +204,8 @@ local function selectPlayer(p)
 end
 
 local function refreshPlayers()
+    for _, c in ipairs(playerButtonConnections) do pcall(function() c:Disconnect() end) end
+    table.clear(playerButtonConnections)
     for _, child in ipairs(list:GetChildren()) do
         if child:IsA("TextButton") then child:Destroy() end
     end
@@ -214,7 +220,7 @@ local function refreshPlayers()
             b.TextSize = 11
             b.Parent = list
             Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
-            conn(b.Activated, function() selectPlayer(p) end)
+            table.insert(playerButtonConnections, b.Activated:Connect(function() selectPlayer(p) end))
         end
     end
     task.defer(function()
@@ -227,7 +233,7 @@ conn(Players.PlayerRemoving, function(p)
     if selected == p then
         stopFollowing("El objetivo salió del servidor")
         if followButton then followButton.Text = "PEGARME AL JUGADOR: OFF"; followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155) end
-        drivingMode = nil
+        if drivingMode then stopDriving("Piloto automático cancelado: el objetivo salió del servidor") end
         if spectating then
             local cam = Workspace.CurrentCamera
             local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
@@ -264,8 +270,8 @@ local function button(text, y, color, callback)
     return b
 end
 
-local function notify(text)
-    selectedText.Text = text
+notify = function(text)
+    if selectedText and selectedText.Parent then selectedText.Text = tostring(text) end
 end
 
 button("MARCAR / ACTUALIZAR OBJETIVO", 216, Color3.fromRGB(90, 55, 135), function()
@@ -303,15 +309,50 @@ followButton = button("ÓRBITA LOCA: OFF", 286, Color3.fromRGB(115, 70, 155), fu
     notify("Siguiendo a " .. selected.DisplayName)
 end)
 
-button("SALTO DE ESCAPE", 356, Color3.fromRGB(35, 125, 95), function()
-    local char = LocalPlayer.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if hum then
+local jumpBoostEnabled = false
+local jumpBoostHumanoid, jumpBoostOriginal
+local jumpBoostButton
+local function restoreJumpBoost()
+    if jumpBoostHumanoid and jumpBoostHumanoid.Parent and jumpBoostOriginal then
+        pcall(function()
+            jumpBoostHumanoid.JumpPower = jumpBoostOriginal.JumpPower
+            jumpBoostHumanoid.JumpHeight = jumpBoostOriginal.JumpHeight
+        end)
+    end
+    jumpBoostHumanoid, jumpBoostOriginal = nil, nil
+end
+local function applyJumpBoostTo(hum)
+    if not hum then return false end
+    if jumpBoostHumanoid ~= hum then
+        restoreJumpBoost()
+        jumpBoostHumanoid = hum
+        jumpBoostOriginal = {JumpPower = hum.JumpPower, JumpHeight = hum.JumpHeight}
+    end
+    local ok = pcall(function()
+        if hum.UseJumpPower then hum.JumpPower = 75 else hum.JumpHeight = 12 end
         hum.Jump = true
-        if hum.UseJumpPower then hum.JumpPower = math.max(hum.JumpPower, 75)
-        else hum.JumpHeight = math.max(hum.JumpHeight, 12) end
-        notify("Salto activado para tu personaje")
-    else notify("Personaje no disponible") end
+    end)
+    return ok
+end
+local function setJumpBoostEnabled(enabled)
+    if enabled then
+        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        if not hum then notify("Personaje no disponible"); return false end
+        jumpBoostEnabled = true
+        applyJumpBoostTo(hum)
+    else
+        jumpBoostEnabled = false
+        restoreJumpBoost()
+    end
+    if jumpBoostButton then
+        jumpBoostButton.Text = "SALTO POTENCIADO: " .. (jumpBoostEnabled and "ON" or "OFF")
+        jumpBoostButton.BackgroundColor3 = jumpBoostEnabled and Color3.fromRGB(45, 145, 105) or Color3.fromRGB(35, 125, 95)
+    end
+    notify(jumpBoostEnabled and "Salto potenciado activado" or "Salto original restaurado")
+    return true
+end
+jumpBoostButton = button("SALTO POTENCIADO: OFF", 356, Color3.fromRGB(35, 125, 95), function()
+    setJumpBoostEnabled(not jumpBoostEnabled)
 end)
 
 local cameraButton, freeCameraButton, autoDriveButton, escortButton
@@ -446,14 +487,17 @@ end)
 local function findMyVehicleSeat()
     local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
     if not hum then return nil end
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj:IsA("VehicleSeat") and obj.Occupant == hum then return obj end
+    local seat = hum.SeatPart
+    if seat and seat:IsA("VehicleSeat") and seat.Occupant == hum then
+        local vehicle = seat:FindFirstAncestorOfClass("Model")
+        if vehicle then lastDrivenVehicle = vehicle end
+        return seat
     end
     return nil
 end
 
 local lastDrivenVehicle
-local function hasLocalNetworkOwnership(root, allowDriverFallback)
+local function hasLocalNetworkOwnership(root, allowDriverFallback, allowReceiveAgeFallback)
     if not root or not root.Parent then
         return false, "No se encontró el conjunto físico del vehículo"
     end
@@ -461,19 +505,23 @@ local function hasLocalNetworkOwnership(root, allowDriverFallback)
         return root:GetNetworkOwner()
     end)
     if not ok then
-        -- Some client contexts do not expose GetNetworkOwner. For a seated driver,
-        -- automatic ownership normally follows the nearby character; remote mode
-        -- does not use this fallback because the driver has exited the vehicle.
         if allowDriverFallback then
             local localSeat = findMyVehicleSeat()
             if localSeat and (localSeat.AssemblyRootPart or localSeat) == root then
                 return true
             end
         end
-        return false, "No se pudo verificar la propiedad de red de este vehículo"
+        if allowReceiveAgeFallback and not root.Anchored then
+            local ageOk, age = pcall(function() return root.ReceiveAge end)
+            -- ReceiveAge is only a heuristic on the client, not proof of ownership.
+            if ageOk and type(age) == "number" and age <= 0.08 then
+                return true
+            end
+        end
+        return false, "No se pudo confirmar la simulación local del vehículo"
     end
     if owner ~= LocalPlayer then
-        return false, "Tu cliente no tiene la propiedad de red; no se activó para evitar movimiento solo local"
+        return false, "Tu cliente no tiene la propiedad de red; el servidor controla este vehículo"
     end
     return true
 end
@@ -571,7 +619,7 @@ local function resetDrivingButtons()
     end
 end
 
-local function stopDriving(message)
+stopDriving = function(message)
     drivingMode = nil
     drivingRequestToken += 1
     drivingPathBusy = false
@@ -1207,6 +1255,8 @@ local remoteModel, remoteRoot, remoteVelocity, remoteGyro
 local remoteYaw, remoteSpeed = 0, 52
 local remoteControls = {Forward=false, Back=false, Left=false, Right=false}
 local remoteCameraSubject
+local remoteOwnershipValid = false
+local remoteOwnershipNextCheck = 0
 local remoteButton
 
 local function stopRemoteDrive(message)
@@ -1218,6 +1268,8 @@ local function stopRemoteDrive(message)
     local cam = Workspace.CurrentCamera
     if cam and remoteCameraSubject then pcall(function() cam.CameraSubject = remoteCameraSubject end) end
     remoteCameraSubject = nil
+    remoteOwnershipValid = false
+    remoteOwnershipNextCheck = 0
     if remoteButton then
         remoteButton.Text = "CONTROL REMOTO DEL VEHÍCULO: OFF"
         remoteButton.BackgroundColor3 = Color3.fromRGB(55, 95, 145)
@@ -1260,9 +1312,9 @@ local function startRemoteDrive()
         notify("El vehículo está anclado")
         return
     end
-    local owns, reason = hasLocalNetworkOwnership(root, true)
+    local owns, reason = hasLocalNetworkOwnership(root, false, true)
     if not owns then
-        notify(reason)
+        notify(reason .. "; el servidor puede impedir el control remoto")
         return
     end
     local ok, err = pcall(function()
@@ -1289,6 +1341,8 @@ local function startRemoteDrive()
         return
     end
     remoteModel, remoteRoot = vehicle, root
+    remoteOwnershipValid = true
+    remoteOwnershipNextCheck = os.clock() + 0.35
     remoteYaw = math.atan2(-root.CFrame.LookVector.X, -root.CFrame.LookVector.Z)
     local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
     local cam = Workspace.CurrentCamera
@@ -1297,7 +1351,7 @@ local function startRemoteDrive()
     remoteDrive = true
     remoteButton.Text = "DETENER CONTROL REMOTO"
     remoteButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
-    notify("Control remoto activo: mantente cerca para conservar la propiedad de red")
+    notify("Control remoto activo; depende de que Roblox mantenga la simulación física en tu cliente")
 end
 
 remoteButton = button("CONTROL REMOTO DEL VEHÍCULO: OFF", 565, Color3.fromRGB(55, 95, 145), startRemoteDrive)
@@ -1497,6 +1551,138 @@ remoteMoveButton("↓ RETROCEDER", 10 + (main.AbsoluteSize.X / 2) - 15, 1426, "B
 remoteMoveButton("← GIRAR", 10, 1460, "Left")
 remoteMoveButton("GIRAR →", 10 + (main.AbsoluteSize.X / 2) - 15, 1460, "Right")
 
+-- UTILIDADES DEL PERSONAJE: checkpoint, recuperación de caídas y sprint.
+label("UTILIDADES DEL PERSONAJE", 1500, 22, 13).TextColor3 = Color3.fromRGB(120, 255, 170)
+local checkpointStatus = label("PUNTO PERSONAL: SIN GUARDAR", 1523, 19, 10)
+checkpointStatus.TextColor3 = Color3.fromRGB(255, 220, 130)
+local savedCheckpointCFrame
+local lastSafeCFrame
+local autoRecoveryEnabled = false
+local lastSafeCapture = 0
+local recoveryCooldown = 0
+local autoRecoveryButton
+local sprintEnabled = false
+local sprintHumanoid, sprintOriginalWalkSpeed
+local sprintButton
+
+local function restoreSprint()
+    if sprintHumanoid and sprintHumanoid.Parent and sprintOriginalWalkSpeed ~= nil then
+        pcall(function() sprintHumanoid.WalkSpeed = sprintOriginalWalkSpeed end)
+    end
+    sprintHumanoid, sprintOriginalWalkSpeed = nil, nil
+end
+
+local function applySprintTo(hum)
+    if not hum then return false end
+    if sprintHumanoid ~= hum then
+        restoreSprint()
+        sprintHumanoid = hum
+        sprintOriginalWalkSpeed = hum.WalkSpeed
+    end
+    return pcall(function() hum.WalkSpeed = 26 end)
+end
+
+local function setSprintEnabled(enabled)
+    if enabled then
+        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        if not hum then notify("Personaje no disponible"); return false end
+        sprintEnabled = true
+        applySprintTo(hum)
+    else
+        sprintEnabled = false
+        restoreSprint()
+    end
+    if sprintButton then
+        sprintButton.Text = "SPRINT TÁCTICO: " .. (sprintEnabled and "ON" or "OFF")
+        sprintButton.BackgroundColor3 = sprintEnabled and Color3.fromRGB(45, 145, 105) or Color3.fromRGB(65, 90, 115)
+    end
+    notify(sprintEnabled and "Sprint local activado; el servidor puede limitar la velocidad" or "Velocidad original restaurada")
+    return true
+end
+
+local function updateAutoRecovery()
+    local character = LocalPlayer.Character
+    local hum = character and character:FindFirstChildOfClass("Humanoid")
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not character or not hum or not root or hum.Health <= 0 or hum.SeatPart then return end
+    local now = os.clock()
+    if hum.FloorMaterial ~= Enum.Material.Air and now - lastSafeCapture >= 0.35 then
+        lastSafeCFrame = character:GetPivot()
+        lastSafeCapture = now
+        return
+    end
+    if not lastSafeCFrame or now < recoveryCooldown then return end
+    local destroyHeight = -500
+    pcall(function() destroyHeight = Workspace.FallenPartsDestroyHeight end)
+    local threshold = math.max(lastSafeCFrame.Position.Y - 90, destroyHeight + 35)
+    if root.Position.Y < threshold then
+        recoveryCooldown = now + 2
+        local restoreCFrame = lastSafeCFrame + Vector3.new(0, 2.5, 0)
+        local ok = pcall(function()
+            character:PivotTo(restoreCFrame)
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+        end)
+        if ok then notify("Anti-caída: regresaste a tu última superficie segura") end
+    end
+end
+
+local savePointButton = button("GUARDAR MI POSICIÓN", 1545, Color3.fromRGB(75, 95, 135), function()
+    local character = LocalPlayer.Character
+    local hum = character and character:FindFirstChildOfClass("Humanoid")
+    if not character or not hum or hum.Health <= 0 then notify("Personaje no disponible"); return end
+    if hum.SeatPart then notify("Bájate del asiento antes de guardar tu punto"); return end
+    savedCheckpointCFrame = character:GetPivot()
+    lastSafeCFrame = savedCheckpointCFrame
+    checkpointStatus.Text = "PUNTO PERSONAL: GUARDADO"
+    notify("Posición guardada. Puedes volver aquí cuando quieras")
+end)
+
+local returnPointButton = button("VOLVER A MI POSICIÓN", 1580, Color3.fromRGB(65, 105, 145), function()
+    local character = LocalPlayer.Character
+    local hum = character and character:FindFirstChildOfClass("Humanoid")
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not savedCheckpointCFrame then notify("Primero guarda una posición"); return end
+    if not character or not hum or not root or hum.Health <= 0 then notify("Personaje no disponible"); return end
+    if hum.SeatPart then notify("Bájate del asiento antes de volver a tu punto"); return end
+    local ok = pcall(function()
+        character:PivotTo(savedCheckpointCFrame)
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+    end)
+    if ok then
+        lastSafeCFrame = savedCheckpointCFrame
+        notify("Regresaste a tu posición guardada; la replicación depende del servidor")
+    else
+        notify("No se pudo recuperar esa posición")
+    end
+end)
+
+autoRecoveryButton = button("ANTI-CAÍDA AUTOMÁTICA: OFF", 1615, Color3.fromRGB(65, 105, 85), function()
+    autoRecoveryEnabled = not autoRecoveryEnabled
+    if autoRecoveryEnabled then
+        local character = LocalPlayer.Character
+        local hum = character and character:FindFirstChildOfClass("Humanoid")
+        if not character or not hum or hum.Health <= 0 then
+            autoRecoveryEnabled = false
+            notify("Personaje no disponible")
+            return
+        end
+        if not lastSafeCFrame and hum.FloorMaterial ~= Enum.Material.Air then
+            lastSafeCFrame = character:GetPivot()
+        end
+    end
+    autoRecoveryButton.Text = "ANTI-CAÍDA AUTOMÁTICA: " .. (autoRecoveryEnabled and "ON" or "OFF")
+    autoRecoveryButton.BackgroundColor3 = autoRecoveryEnabled and Color3.fromRGB(45, 145, 105) or Color3.fromRGB(65, 105, 85)
+    notify(autoRecoveryEnabled and "Anti-caída activa; guardará superficies seguras" or "Anti-caída desactivada")
+end)
+
+sprintButton = button("SPRINT TÁCTICO: OFF", 1650, Color3.fromRGB(65, 90, 115), function()
+    setSprintEnabled(not sprintEnabled)
+end)
+
 -- Compact panel with a native touch-scroll area for all controls.
 
 -- Se eliminó el botón gráfico duplicado que se superponía con los controles de cámara.
@@ -1534,6 +1720,20 @@ end)
 local smooth, elapsed = 1/60, 0
 conn(RunService.RenderStepped, function(dt)
     if not alive or dt <= 0 then return end
+    local rememberedSeat = findMyVehicleSeat()
+    if rememberedSeat then
+        local rememberedModel = rememberedSeat:FindFirstAncestorOfClass("Model")
+        if rememberedModel then lastDrivenVehicle = rememberedModel end
+    end
+    if jumpBoostEnabled then
+        local currentHum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        if currentHum and currentHum ~= jumpBoostHumanoid then applyJumpBoostTo(currentHum) end
+    end
+    if sprintEnabled then
+        local currentHum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        if currentHum and currentHum ~= sprintHumanoid then applySprintTo(currentHum) end
+    end
+    if autoRecoveryEnabled then updateAutoRecovery() end
     if turboEnabled then
         local currentSeat = findMyVehicleSeat()
         if currentSeat ~= turboSeat then
@@ -1686,7 +1886,11 @@ conn(RunService.RenderStepped, function(dt)
 
     if remoteDrive then
         local charRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-        local currentOwnerOk = remoteRoot and hasLocalNetworkOwnership(remoteRoot)
+        if os.clock() >= remoteOwnershipNextCheck then
+            remoteOwnershipValid = remoteRoot and hasLocalNetworkOwnership(remoteRoot, false, true) or false
+            remoteOwnershipNextCheck = os.clock() + 0.35
+        end
+        local currentOwnerOk = remoteOwnershipValid
         if not remoteRoot or not remoteRoot.Parent or not remoteModel or not remoteModel.Parent then
             stopRemoteDrive("Control remoto detenido: vehículo perdido")
         elseif not charRoot or (charRoot.Position - remoteRoot.Position).Magnitude > 75 then
@@ -1817,6 +2021,9 @@ local function cleanup()
     alive = false
     following = false
     if freeCamera then stopFreeCamera() end
+    if jumpBoostEnabled then setJumpBoostEnabled(false) end
+    if sprintEnabled then setSprintEnabled(false) end
+    autoRecoveryEnabled = false
     if flightEnabled then stopFlight() end
     if vehicleFlight then stopVehicleFlight() end
     if remoteDrive then stopRemoteDrive() end
@@ -1836,6 +2043,8 @@ local function cleanup()
     local myHum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
     if cam and myHum then cam.CameraSubject = myHum end
     for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
+    for _, c in ipairs(playerButtonConnections) do pcall(function() c:Disconnect() end) end
+    table.clear(playerButtonConnections)
     clearHighlight()
     for _, restore in ipairs(optimizerRestorers) do pcall(restore) end
     for obj, props in pairs(saved) do
@@ -1847,4 +2056,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN PRIME KAL-EL] v8.8.3 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN PRIME KAL-EL] v8.9.0 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
