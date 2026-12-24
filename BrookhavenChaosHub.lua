@@ -29,22 +29,22 @@ for _, guiName in ipairs({"BrookhavenChaosHub", "BrookhavenPrimeKalEl"}) do
     if old then old:Destroy() end
 end
 
-local alive, minimized = true, false
+local State = { State.alive = true, State.minimized = false }
 local notify
 local stopDriving
 local lastDrivenVehicle
 local selected, highlight = nil, nil
-local following = false
-local orbitAngle = 0
-local followButton
-local drivingMode = nil -- "goto" or "escort"
+State.State.following = false
+State.State.orbitAngle = 0
+State.State.followButton = nil
+State.State.drivingMode = nil -- "goto" or "escort"
 local vehicleFlight, stopVehicleFlight -- forward declarations used by the autopilot
-local spinningVehicle = nil
-local spinRemaining = 0
-local spinButton
-local spectating = false
-local savedCameraSubject = nil
-local freeCamera = false
+State.State.spinningVehicle = nil
+State.State.spinRemaining = 0
+State.State.spinButton = nil
+State.State.spectating = false
+State.State.savedCameraSubject = nil
+State.State.freeCamera = false
 local freeCameraPosition, freeCameraYaw, freeCameraPitch
 local freeCameraButtons = {}
 local freeCameraTouch, freeCameraLastTouch
@@ -190,17 +190,17 @@ local function clearHighlight()
 end
 
 local function stopFollowing(message)
-    following = false
+    State.following = false
     if message then selectedText.Text = message end
 end
 
 local function selectPlayer(p)
     if p == LocalPlayer then return end
-    if following then
+    if State.following then
         stopFollowing("Seguimiento detenido: cambiaste de objetivo")
-        if followButton then
-            followButton.Text = "ÓRBITA LOCA: OFF"
-            followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155)
+        if State.followButton then
+            State.followButton.Text = "ÓRBITA LOCA: OFF"
+            State.followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155)
         end
     end
     selected = p
@@ -247,13 +247,13 @@ conn(Players.PlayerAdded, refreshPlayers)
 conn(Players.PlayerRemoving, function(p)
     if selected == p then
         stopFollowing("El objetivo salió del servidor")
-        if followButton then followButton.Text = "PEGARME AL JUGADOR: OFF"; followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155) end
-        if drivingMode then stopDriving("Piloto automático cancelado: el objetivo salió del servidor") end
-        if spectating then
+        if State.followButton then State.followButton.Text = "PEGARME AL JUGADOR: OFF"; State.followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155) end
+        if State.drivingMode then stopDriving("Piloto automático cancelado: el objetivo salió del servidor") end
+        if State.spectating then
             local cam = Workspace.CurrentCamera
             local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
             if cam and hum then cam.CameraSubject = hum end
-            spectating = false
+            State.spectating = false
         end
         selected = nil; selectedText.Text = "Objetivo: salió del servidor"; clearHighlight()
     end
@@ -305,22 +305,22 @@ button("IR JUNTO AL OBJETIVO (TU PERSONAJE)", 251, Color3.fromRGB(45, 105, 150),
     notify("Te moviste junto a " .. selected.DisplayName)
 end)
 
-followButton = button("ÓRBITA LOCA: OFF", 286, Color3.fromRGB(115, 70, 155), function()
-    if following then
+State.followButton = button("ÓRBITA LOCA: OFF", 286, Color3.fromRGB(115, 70, 155), function()
+    if State.following then
         stopFollowing("Seguimiento desactivado")
-        followButton.Text = "PEGARME AL JUGADOR: OFF"
-        followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155)
+        State.followButton.Text = "PEGARME AL JUGADOR: OFF"
+        State.followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155)
         return
     end
     if not selected or not selected.Parent then notify("Selecciona primero un jugador"); return end
     if not selected.Character or not selected.Character:FindFirstChild("HumanoidRootPart") then
         notify("El objetivo no tiene personaje disponible"); return
     end
-    if drivingMode then stopDriving("Modo de conducción detenido para iniciar órbita") end
-    following = true
-    orbitAngle = 0
-    followButton.Text = "DETENER ÓRBITA"
-    followButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
+    if State.drivingMode then stopDriving("Modo de conducción detenido para iniciar órbita") end
+    State.following = true
+    State.orbitAngle = 0
+    State.followButton.Text = "DETENER ÓRBITA"
+    State.followButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
     notify("Siguiendo a " .. selected.DisplayName)
 end)
 
@@ -372,11 +372,11 @@ end)
 
 local cameraButton, freeCameraButton, autoDriveButton, escortButton
 cameraButton = button("CÁMARA ESPÍA: OFF", 391, Color3.fromRGB(85, 75, 135), function()
-    if spectating then
+    if State.spectating then
         local cam = Workspace.CurrentCamera
         local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
         if cam and hum then cam.CameraSubject = hum end
-        spectating = false
+        State.spectating = false
         cameraButton.Text = "CÁMARA ESPÍA: OFF"
         notify("Cámara devuelta a tu personaje")
         return
@@ -385,22 +385,22 @@ cameraButton = button("CÁMARA ESPÍA: OFF", 391, Color3.fromRGB(85, 75, 135), f
     local targetHum = selected.Character and selected.Character:FindFirstChildOfClass("Humanoid")
     local cam = Workspace.CurrentCamera
     if not cam or not targetHum then notify("El objetivo no tiene cámara disponible"); return end
-    savedCameraSubject = cam.CameraSubject
+    State.savedCameraSubject = cam.CameraSubject
     cam.CameraSubject = targetHum
-    spectating = true
+    State.spectating = true
     cameraButton.Text = "VOLVER A MI CÁMARA"
     notify("Observando a " .. selected.DisplayName .. " (solo local)")
 end)
 
 
 local function stopFreeCamera()
-    if not freeCamera then return end
-    freeCamera = false
+    if not State.freeCamera then return end
+    State.freeCamera = false
     local cam = Workspace.CurrentCamera
     if cam then
         cam.CameraType = savedCameraType or Enum.CameraType.Custom
         local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-        cam.CameraSubject = hum or savedCameraSubject
+        cam.CameraSubject = hum or State.savedCameraSubject
         if savedCameraFov then cam.FieldOfView = savedCameraFov end
     end
     for key in pairs(freeCameraButtons) do freeCameraButtons[key] = false end
@@ -412,17 +412,17 @@ local function stopFreeCamera()
 end
 
 freeCameraButton = button("CÁMARA LIBRE: OFF", 560, Color3.fromRGB(85, 75, 135), function()
-    if freeCamera then stopFreeCamera(); return end
+    if State.freeCamera then stopFreeCamera(); return end
     local cam = Workspace.CurrentCamera
     if not cam then notify("Cámara no disponible"); return end
     savedCameraType = cam.CameraType
-    savedCameraSubject = cam.CameraSubject
+    State.savedCameraSubject = cam.CameraSubject
     savedCameraFov = cam.FieldOfView
     local look = cam.CFrame.LookVector
     freeCameraYaw = math.atan2(-look.X, -look.Z)
     freeCameraPitch = math.asin(math.clamp(look.Y, -0.98, 0.98))
     freeCameraPosition = cam.CFrame.Position
-    freeCamera = true
+    State.freeCamera = true
     cam.CameraType = Enum.CameraType.Scriptable
     freeCameraButton.Text = "CÁMARA LIBRE: ON"
     freeCameraButton.BackgroundColor3 = Color3.fromRGB(45, 135, 100)
@@ -476,14 +476,14 @@ conn(UIS.InputEnded, function(input)
     if input == freeCameraTouch then freeCameraTouch, freeCameraLastTouch = nil, nil end
 end)
 conn(UIS.InputBegan, function(input)
-    if not freeCamera or input.UserInputType ~= Enum.UserInputType.Touch then return end
+    if not State.freeCamera or input.UserInputType ~= Enum.UserInputType.Touch then return end
     local p = input.Position
     local topLeft, size = main.AbsolutePosition, main.AbsoluteSize
     local inside = p.X >= topLeft.X and p.X <= topLeft.X + size.X and p.Y >= topLeft.Y and p.Y <= topLeft.Y + size.Y
     if not inside then freeCameraTouch, freeCameraLastTouch = input, p end
 end)
 conn(UIS.InputChanged, function(input)
-    if not freeCamera then return end
+    if not State.freeCamera then return end
     if input.UserInputType == Enum.UserInputType.Touch and input == freeCameraTouch then
         local p = input.Position
         if freeCameraLastTouch then
@@ -635,7 +635,7 @@ local function resetDrivingButtons()
 end
 
 stopDriving = function(message)
-    drivingMode = nil
+    State.drivingMode = nil
     drivingRequestToken += 1
     drivingPathBusy = false
     drivingPath, drivingWaypointIndex, drivingLastGoal = nil, 1, nil
@@ -651,14 +651,14 @@ end
 local function getDrivingGoal()
     local targetRoot = selected and selected.Character and selected.Character:FindFirstChild("HumanoidRootPart")
     if not targetRoot then return nil end
-    if drivingMode == "escort" then
+    if State.drivingMode == "escort" then
         return (targetRoot.CFrame * CFrame.new(0, 0, 20)).Position
     end
     return targetRoot.Position
 end
 
 local function requestDrivingPath()
-    if not drivingMode or drivingPathBusy then return end
+    if not State.drivingMode or drivingPathBusy then return end
     local seat = findMyVehicleSeat()
     local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
     local root = seat and (seat.AssemblyRootPart or seat)
@@ -688,7 +688,7 @@ local function requestDrivingPath()
             path = PathfindingService:CreatePath(params)
             path:ComputeAsync(root.Position, goal)
         end)
-        if token ~= drivingRequestToken or not drivingMode then return end
+        if token ~= drivingRequestToken or not State.drivingMode then return end
         drivingPathBusy = false
         if ok and path and path.Status == Enum.PathStatus.Success then
             drivingPath = path:GetWaypoints()
@@ -718,7 +718,7 @@ local function startDriving(mode)
     end
     local owns, reason = hasLocalNetworkOwnership(root, true)
     if not owns then notify(reason); return end
-    if drivingMode then stopDriving() end
+    if State.drivingMode then stopDriving() end
     if vehicleFlight then stopVehicleFlight("Vuelo detenido para iniciar piloto automático") end
     local ok, err = pcall(function()
         autoDriveVelocity = Instance.new("BodyVelocity")
@@ -744,7 +744,7 @@ local function startDriving(mode)
         return
     end
     autoDriveRoot, autoDriveModel = root, vehicle
-    drivingMode = mode
+    State.drivingMode = mode
     drivingPath, drivingWaypointIndex = nil, 1
     if mode == "goto" then
         autoDriveButton.Text = "DETENER PILOTO AUTOMÁTICO"
@@ -759,7 +759,7 @@ local function startDriving(mode)
 end
 
 autoDriveButton = button("CONDUCCIÓN AUTÓNOMA CON RUTA", 426, Color3.fromRGB(45, 105, 150), function()
-    if drivingMode == "goto" then
+    if State.drivingMode == "goto" then
         stopDriving("Piloto automático detenido")
     else
         startDriving("goto")
@@ -767,7 +767,7 @@ autoDriveButton = button("CONDUCCIÓN AUTÓNOMA CON RUTA", 426, Color3.fromRGB(4
 end)
 
 escortButton = button("MODO ESCOLTA EN VEHÍCULO: OFF", 461, Color3.fromRGB(45, 105, 150), function()
-    if drivingMode == "escort" then
+    if State.drivingMode == "escort" then
         stopDriving("Modo escolta desactivado")
     else
         startDriving("escort")
@@ -775,12 +775,12 @@ escortButton = button("MODO ESCOLTA EN VEHÍCULO: OFF", 461, Color3.fromRGB(45, 
 end)
 
 
-spinButton = button("GIRO 360°: OFF", 496, Color3.fromRGB(150, 85, 45), function()
-    if spinningVehicle then
-        spinningVehicle = nil
-        spinRemaining = 0
-        spinButton.Text = "GIRO 360°: OFF"
-        spinButton.BackgroundColor3 = Color3.fromRGB(150, 85, 45)
+State.spinButton = button("GIRO 360°: OFF", 496, Color3.fromRGB(150, 85, 45), function()
+    if State.spinningVehicle then
+        State.spinningVehicle = nil
+        State.spinRemaining = 0
+        State.spinButton.Text = "GIRO 360°: OFF"
+        State.spinButton.BackgroundColor3 = Color3.fromRGB(150, 85, 45)
         notify("Giro cancelado")
         return
     end
@@ -790,16 +790,16 @@ spinButton = button("GIRO 360°: OFF", 496, Color3.fromRGB(150, 85, 45), functio
         notify("Siéntate primero en tu propio vehículo")
         return
     end
-    if drivingMode then stopDriving("Conducción detenida para hacer el giro") end
-    following = false
-    if followButton then
-        followButton.Text = "ÓRBITA LOCA: OFF"
-        followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155)
+    if State.drivingMode then stopDriving("Conducción detenida para hacer el giro") end
+    State.following = false
+    if State.followButton then
+        State.followButton.Text = "ÓRBITA LOCA: OFF"
+        State.followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155)
     end
-    spinningVehicle = vehicle
-    spinRemaining = math.pi * 2
-    spinButton.Text = "CANCELAR GIRO 360°"
-    spinButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
+    State.spinningVehicle = vehicle
+    State.spinRemaining = math.pi * 2
+    State.spinButton.Text = "CANCELAR GIRO 360°"
+    State.spinButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
     notify("¡Giro 360° en curso!")
 end)
 
@@ -1826,7 +1826,7 @@ canoeSequence.button = button("CANOA CELESTIAL: INICIAR", 1685, Color3.fromRGB(5
 
     task.spawn(function()
         local function stillRunning()
-            return alive and canoeSequence.active and token == canoeSequence.token
+            return State.alive and canoeSequence.active and token == canoeSequence.token
         end
         local function finish(message)
             if token == canoeSequence.token then
@@ -1959,17 +1959,17 @@ conn(UIS.InputChanged, function(input)
 end)
 
 conn(minimize.Activated, function()
-    minimized = not minimized
+    State.minimized = not State.minimized
     for _, child in ipairs(main:GetChildren()) do
-        if child ~= title and child ~= minimize and child:IsA("GuiObject") then child.Visible = not minimized end
+        if child ~= title and child ~= minimize and child:IsA("GuiObject") then child.Visible = not State.minimized end
     end
-    main.Size = minimized and UDim2.new(0.72, 0, 0, 42) or UDim2.new(0.72, 0, 0.84, 0)
-    minimize.Text = minimized and "▢" or "—"
+    main.Size = State.minimized and UDim2.new(0.72, 0, 0, 42) or UDim2.new(0.72, 0, 0.84, 0)
+    minimize.Text = State.minimized and "▢" or "—"
 end)
 
 local smooth, elapsed = 1/60, 0
 conn(RunService.RenderStepped, function(dt)
-    if not alive or dt <= 0 then return end
+    if not State.alive or dt <= 0 then return end
     local rememberedSeat = findMyVehicleSeat()
     if rememberedSeat then
         local rememberedModel = rememberedSeat:FindFirstAncestorOfClass("Model")
@@ -2049,7 +2049,7 @@ conn(RunService.RenderStepped, function(dt)
             end
         end
     end
-    if freeCamera then
+    if State.freeCamera then
         local cam = Workspace.CurrentCamera
         if cam then
             local rotation = CFrame.fromOrientation(freeCameraPitch, freeCameraYaw, 0)
@@ -2066,7 +2066,7 @@ conn(RunService.RenderStepped, function(dt)
             cam.CFrame = CFrame.new(freeCameraPosition) * rotation
         end
     end
-    if drivingMode then
+    if State.drivingMode then
         local seat = findMyVehicleSeat()
         local root = seat and (seat.AssemblyRootPart or seat)
         local targetRoot = selected and selected.Character and selected.Character:FindFirstChild("HumanoidRootPart")
@@ -2096,7 +2096,7 @@ conn(RunService.RenderStepped, function(dt)
                             flat = Vector3.new(delta.X, 0, delta.Z)
                         end
                         local finalDistance = goal and (Vector3.new(goal.X, 0, goal.Z) - Vector3.new(root.Position.X, 0, root.Position.Z)).Magnitude or math.huge
-                        if drivingMode == "goto" and finalDistance < 11 then
+                        if State.drivingMode == "goto" and finalDistance < 11 then
                             stopDriving("Piloto automático llegó cerca del destino")
                         elseif flat.Magnitude > 0.7 then
                             local direction = flat.Unit
@@ -2105,7 +2105,7 @@ conn(RunService.RenderStepped, function(dt)
                             rayParams.FilterDescendantsInstances = {autoDriveModel, LocalPlayer.Character}
                             rayParams.IgnoreWater = true
                             local obstacle = Workspace:Raycast(root.Position + Vector3.new(0, 2, 0), direction * math.min(11, flat.Magnitude), rayParams)
-                            local speed = drivingMode == "escort" and 27 or 38
+                            local speed = State.drivingMode == "escort" and 27 or 38
                             if finalDistance < 22 then speed *= math.clamp(finalDistance / 22, 0.18, 1) end
                             if obstacle and obstacle.Instance and obstacle.Instance.CanCollide then
                                 speed = 0
@@ -2123,7 +2123,7 @@ conn(RunService.RenderStepped, function(dt)
                         elseif autoDriveVelocity then
                             autoDriveVelocity.Velocity = Vector3.zero
                         end
-                    elseif drivingMode == "goto" then
+                    elseif State.drivingMode == "goto" then
                         stopDriving("Ruta completada")
                     else
                         drivingPath = nil
@@ -2200,52 +2200,52 @@ conn(RunService.RenderStepped, function(dt)
         end
     end
 
-    if spinningVehicle then
-        if not spinningVehicle.Parent or not findMyVehicleSeat() then
-            spinningVehicle = nil
-            spinRemaining = 0
-            spinButton.Text = "GIRO 360°: OFF"
-            spinButton.BackgroundColor3 = Color3.fromRGB(150, 85, 45)
+    if State.spinningVehicle then
+        if not State.spinningVehicle.Parent or not findMyVehicleSeat() then
+            State.spinningVehicle = nil
+            State.spinRemaining = 0
+            State.spinButton.Text = "GIRO 360°: OFF"
+            State.spinButton.BackgroundColor3 = Color3.fromRGB(150, 85, 45)
             notify("Giro detenido: vehículo no disponible")
         else
-            local stepAngle = math.min(spinRemaining, math.rad(540) * math.min(dt, 0.05))
-            local pivot = spinningVehicle:GetPivot()
+            local stepAngle = math.min(State.spinRemaining, math.rad(540) * math.min(dt, 0.05))
+            local pivot = State.spinningVehicle:GetPivot()
             local position = pivot.Position
             local rotationOnly = pivot - position
             local worldYaw = CFrame.new(position) * CFrame.Angles(0, stepAngle, 0) * rotationOnly
             pcall(function()
-                spinningVehicle:PivotTo(worldYaw)
+                State.spinningVehicle:PivotTo(worldYaw)
             end)
-            spinRemaining -= stepAngle
-            if spinRemaining <= 0 then
-                spinningVehicle = nil
-                spinButton.Text = "GIRO 360°: OFF"
-                spinButton.BackgroundColor3 = Color3.fromRGB(150, 85, 45)
+            State.spinRemaining -= stepAngle
+            if State.spinRemaining <= 0 then
+                State.spinningVehicle = nil
+                State.spinButton.Text = "GIRO 360°: OFF"
+                State.spinButton.BackgroundColor3 = Color3.fromRGB(150, 85, 45)
                 notify("Giro 360° completado")
             end
         end
     end
-    if following then
+    if State.following then
         local targetChar = selected and selected.Character
         local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
         local myChar = LocalPlayer.Character
         local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
         if targetRoot and myRoot then
-            orbitAngle = (orbitAngle + dt * 7.5) % (math.pi * 2)
+            State.orbitAngle = (State.orbitAngle + dt * 7.5) % (math.pi * 2)
             local seat = findMyVehicleSeat()
             local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
             local center = targetRoot.Position
             local radius = vehicle and 11 or 7
             local height = vehicle and 2.5 or 1.5
-            local orbitPos = center + Vector3.new(math.cos(orbitAngle) * radius, height, math.sin(orbitAngle) * radius)
+            local orbitPos = center + Vector3.new(math.cos(State.orbitAngle) * radius, height, math.sin(State.orbitAngle) * radius)
             local mover = vehicle or myChar
             local face = CFrame.lookAt(orbitPos, center)
             pcall(function() mover:PivotTo(face) end)
         else
             stopFollowing("Órbita pausada: personaje no disponible")
-            if followButton then
-                followButton.Text = "ÓRBITA LOCA: OFF"
-                followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155)
+            if State.followButton then
+                State.followButton.Text = "ÓRBITA LOCA: OFF"
+                State.followButton.BackgroundColor3 = Color3.fromRGB(115, 70, 155)
             end
         end
     end
@@ -2267,12 +2267,12 @@ conn(RunService.RenderStepped, function(dt)
 end)
 
 local function cleanup()
-    if not alive then return end
-    alive = false
+    if not State.alive then return end
+    State.alive = false
     canoeSequence.active = false
     canoeSequence.token += 1
-    following = false
-    if freeCamera then stopFreeCamera() end
+    State.following = false
+    if State.freeCamera then stopFreeCamera() end
     if jumpBoostEnabled then setJumpBoostEnabled(false) end
     if sprintEnabled then setSprintEnabled(false) end
     autoRecoveryEnabled = false
@@ -2285,8 +2285,8 @@ local function cleanup()
         restoreVehicleMode()
         vehicleModeIndex = 0
     end
-    spinningVehicle = nil
-    spinRemaining = 0
+    State.spinningVehicle = nil
+    State.spinRemaining = 0
     turboEnabled = false
     restoreTurboSeat(turboSeat)
     turboSeat = nil
