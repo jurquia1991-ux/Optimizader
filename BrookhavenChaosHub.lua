@@ -1,4 +1,4 @@
--- BROOKHAVEN PRIME KAL-EL v8.9.4
+-- BROOKHAVEN PRIME KAL-EL v8.9.5
 -- Vehicle systems use physical forces and require local network ownership
 -- for movement to replicate to other players. Server authority can still reject it.
 
@@ -29,22 +29,22 @@ for _, guiName in ipairs({"BrookhavenChaosHub", "BrookhavenPrimeKalEl"}) do
     if old then old:Destroy() end
 end
 
-local State = { State.alive = true, State.minimized = false }
+local State = { alive = true, minimized = false }
 local notify
 local stopDriving
 local lastDrivenVehicle
 local selected, highlight = nil, nil
-State.State.following = false
-State.State.orbitAngle = 0
-State.State.followButton = nil
-State.State.drivingMode = nil -- "goto" or "escort"
+State.following = false
+State.orbitAngle = 0
+State.followButton = nil
+State.drivingMode = nil -- "goto" or "escort"
 local vehicleFlight, stopVehicleFlight -- forward declarations used by the autopilot
-State.State.spinningVehicle = nil
-State.State.spinRemaining = 0
-State.State.spinButton = nil
-State.State.spectating = false
-State.State.savedCameraSubject = nil
-State.State.freeCamera = false
+State.spinningVehicle = nil
+State.spinRemaining = 0
+State.spinButton = nil
+State.spectating = false
+State.savedCameraSubject = nil
+State.freeCamera = false
 local freeCameraPosition, freeCameraYaw, freeCameraPitch
 local freeCameraButtons = {}
 local freeCameraTouch, freeCameraLastTouch
@@ -2308,4 +2308,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN PRIME KAL-EL] v8.9.4 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN PRIME KAL-EL] v8.9.5 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
