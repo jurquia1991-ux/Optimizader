@@ -1,4 +1,4 @@
--- BROOKHAVEN PRIME KAL-EL v8.9.5
+-- BROOKHAVEN PRIME KAL-EL v8.9.6
 -- Vehicle systems use physical forces and require local network ownership
 -- for movement to replicate to other players. Server authority can still reject it.
 
@@ -29,10 +29,9 @@ for _, guiName in ipairs({"BrookhavenChaosHub", "BrookhavenPrimeKalEl"}) do
     if old then old:Destroy() end
 end
 
-local State = { alive = true, minimized = false }
+local State = { alive = true, minimized = false, lastDrivenVehicle = nil }
 local notify
 local stopDriving
-local lastDrivenVehicle
 local selected, highlight = nil, nil
 State.following = false
 State.orbitAngle = 0
@@ -45,15 +44,15 @@ State.spinButton = nil
 State.spectating = false
 State.savedCameraSubject = nil
 State.freeCamera = false
-local freeCameraPosition, freeCameraYaw, freeCameraPitch
-local freeCameraButtons = {}
-local freeCameraTouch, freeCameraLastTouch
-local savedCameraType, savedCameraFov
-local savedQualityLevel
-local optimizerRestorers = {}
+State.freeCameraPosition, State.freeCameraYaw, State.freeCameraPitch = nil, nil, nil
+State.freeCameraButtons = {}
+State.freeCameraTouch, State.freeCameraLastTouch = nil, nil
+State.savedCameraType, State.savedCameraFov = nil, nil
+State.savedQualityLevel = nil
+State.optimizerRestorers = {}
 local FOLLOW_OFFSET = CFrame.new(0, 0, 4)
 local saved = setmetatable({}, {__mode = "k"})
-local effectsOn, cullOn = false, false
+State.effectsOn, State.cullOn = false, false
 local connections = {}
 local playerButtonConnections = {}
 
@@ -129,7 +128,7 @@ local function label(text, y, h, size)
     return x
 end
 
-local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.9.4", 7, 28, 16)
+local title = label("BROOKHAVEN PRIME KAL-EL  •  v8.9.6", 7, 28, 16)
 title.Size = UDim2.new(1, -112, 0, 28)
 title.Active = true
 title.TextColor3 = Color3.fromRGB(230, 204, 145)
@@ -324,24 +323,24 @@ State.followButton = button("ÓRBITA LOCA: OFF", 286, Color3.fromRGB(115, 70, 15
     notify("Siguiendo a " .. selected.DisplayName)
 end)
 
-local jumpBoostEnabled = false
-local jumpBoostHumanoid, jumpBoostOriginal
-local jumpBoostButton
+State.jumpBoostEnabled = false
+State.jumpBoostHumanoid, State.jumpBoostOriginal = nil, nil
+State.jumpBoostButton = nil
 local function restoreJumpBoost()
-    if jumpBoostHumanoid and jumpBoostHumanoid.Parent and jumpBoostOriginal then
+    if State.jumpBoostHumanoid and State.jumpBoostHumanoid.Parent and State.jumpBoostOriginal then
         pcall(function()
-            jumpBoostHumanoid.JumpPower = jumpBoostOriginal.JumpPower
-            jumpBoostHumanoid.JumpHeight = jumpBoostOriginal.JumpHeight
+            State.jumpBoostHumanoid.JumpPower = State.jumpBoostOriginal.JumpPower
+            State.jumpBoostHumanoid.JumpHeight = State.jumpBoostOriginal.JumpHeight
         end)
     end
-    jumpBoostHumanoid, jumpBoostOriginal = nil, nil
+    State.jumpBoostHumanoid, State.jumpBoostOriginal = nil, nil
 end
 local function applyJumpBoostTo(hum)
     if not hum then return false end
-    if jumpBoostHumanoid ~= hum then
+    if State.jumpBoostHumanoid ~= hum then
         restoreJumpBoost()
-        jumpBoostHumanoid = hum
-        jumpBoostOriginal = {JumpPower = hum.JumpPower, JumpHeight = hum.JumpHeight}
+        State.jumpBoostHumanoid = hum
+        State.jumpBoostOriginal = {JumpPower = hum.JumpPower, JumpHeight = hum.JumpHeight}
     end
     local ok = pcall(function()
         if hum.UseJumpPower then hum.JumpPower = 75 else hum.JumpHeight = 12 end
@@ -353,31 +352,31 @@ local function setJumpBoostEnabled(enabled)
     if enabled then
         local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
         if not hum then notify("Personaje no disponible"); return false end
-        jumpBoostEnabled = true
+        State.jumpBoostEnabled = true
         applyJumpBoostTo(hum)
     else
-        jumpBoostEnabled = false
+        State.jumpBoostEnabled = false
         restoreJumpBoost()
     end
-    if jumpBoostButton then
-        jumpBoostButton.Text = "SALTO POTENCIADO: " .. (jumpBoostEnabled and "ON" or "OFF")
-        jumpBoostButton.BackgroundColor3 = jumpBoostEnabled and Color3.fromRGB(45, 145, 105) or Color3.fromRGB(35, 125, 95)
+    if State.jumpBoostButton then
+        State.jumpBoostButton.Text = "SALTO POTENCIADO: " .. (State.jumpBoostEnabled and "ON" or "OFF")
+        State.jumpBoostButton.BackgroundColor3 = State.jumpBoostEnabled and Color3.fromRGB(45, 145, 105) or Color3.fromRGB(35, 125, 95)
     end
-    notify(jumpBoostEnabled and "Salto potenciado activado" or "Salto original restaurado")
+    notify(State.jumpBoostEnabled and "Salto potenciado activado" or "Salto original restaurado")
     return true
 end
-jumpBoostButton = button("SALTO POTENCIADO: OFF", 356, Color3.fromRGB(35, 125, 95), function()
-    setJumpBoostEnabled(not jumpBoostEnabled)
+State.jumpBoostButton = button("SALTO POTENCIADO: OFF", 356, Color3.fromRGB(35, 125, 95), function()
+    setJumpBoostEnabled(not State.jumpBoostEnabled)
 end)
 
-local cameraButton, freeCameraButton, autoDriveButton, escortButton
-cameraButton = button("CÁMARA ESPÍA: OFF", 391, Color3.fromRGB(85, 75, 135), function()
+State.cameraButton, State.freeCameraButton, State.autoDriveButton, State.escortButton = nil, nil, nil, nil
+State.cameraButton = button("CÁMARA ESPÍA: OFF", 391, Color3.fromRGB(85, 75, 135), function()
     if State.spectating then
         local cam = Workspace.CurrentCamera
         local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
         if cam and hum then cam.CameraSubject = hum end
         State.spectating = false
-        cameraButton.Text = "CÁMARA ESPÍA: OFF"
+        State.cameraButton.Text = "CÁMARA ESPÍA: OFF"
         notify("Cámara devuelta a tu personaje")
         return
     end
@@ -388,7 +387,7 @@ cameraButton = button("CÁMARA ESPÍA: OFF", 391, Color3.fromRGB(85, 75, 135), f
     State.savedCameraSubject = cam.CameraSubject
     cam.CameraSubject = targetHum
     State.spectating = true
-    cameraButton.Text = "VOLVER A MI CÁMARA"
+    State.cameraButton.Text = "VOLVER A MI CÁMARA"
     notify("Observando a " .. selected.DisplayName .. " (solo local)")
 end)
 
@@ -398,34 +397,34 @@ local function stopFreeCamera()
     State.freeCamera = false
     local cam = Workspace.CurrentCamera
     if cam then
-        cam.CameraType = savedCameraType or Enum.CameraType.Custom
+        cam.CameraType = State.savedCameraType or Enum.CameraType.Custom
         local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
         cam.CameraSubject = hum or State.savedCameraSubject
-        if savedCameraFov then cam.FieldOfView = savedCameraFov end
+        if State.savedCameraFov then cam.FieldOfView = State.savedCameraFov end
     end
-    for key in pairs(freeCameraButtons) do freeCameraButtons[key] = false end
-    if freeCameraButton then
-        freeCameraButton.Text = "CÁMARA LIBRE: OFF"
-        freeCameraButton.BackgroundColor3 = Color3.fromRGB(85, 75, 135)
+    for key in pairs(State.freeCameraButtons) do State.freeCameraButtons[key] = false end
+    if State.freeCameraButton then
+        State.freeCameraButton.Text = "CÁMARA LIBRE: OFF"
+        State.freeCameraButton.BackgroundColor3 = Color3.fromRGB(85, 75, 135)
     end
     notify("Cámara devuelta a tu personaje")
 end
 
-freeCameraButton = button("CÁMARA LIBRE: OFF", 560, Color3.fromRGB(85, 75, 135), function()
+State.freeCameraButton = button("CÁMARA LIBRE: OFF", 560, Color3.fromRGB(85, 75, 135), function()
     if State.freeCamera then stopFreeCamera(); return end
     local cam = Workspace.CurrentCamera
     if not cam then notify("Cámara no disponible"); return end
-    savedCameraType = cam.CameraType
+    State.savedCameraType = cam.CameraType
     State.savedCameraSubject = cam.CameraSubject
-    savedCameraFov = cam.FieldOfView
+    State.savedCameraFov = cam.FieldOfView
     local look = cam.CFrame.LookVector
-    freeCameraYaw = math.atan2(-look.X, -look.Z)
-    freeCameraPitch = math.asin(math.clamp(look.Y, -0.98, 0.98))
-    freeCameraPosition = cam.CFrame.Position
+    State.freeCameraYaw = math.atan2(-look.X, -look.Z)
+    State.freeCameraPitch = math.asin(math.clamp(look.Y, -0.98, 0.98))
+    State.freeCameraPosition = cam.CFrame.Position
     State.freeCamera = true
     cam.CameraType = Enum.CameraType.Scriptable
-    freeCameraButton.Text = "CÁMARA LIBRE: ON"
-    freeCameraButton.BackgroundColor3 = Color3.fromRGB(45, 135, 100)
+    State.freeCameraButton.Text = "CÁMARA LIBRE: ON"
+    State.freeCameraButton.BackgroundColor3 = Color3.fromRGB(45, 135, 100)
     notify("Cámara libre: desliza fuera del panel para mirar")
 end)
 
@@ -440,15 +439,15 @@ local function cameraMoveButton(text, x, y, key)
     b.TextSize = 11
     b.Parent = content
     Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-    freeCameraButtons[key] = false
+    State.freeCameraButtons[key] = false
     conn(b.InputBegan, function(input)
         if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-            freeCameraButtons[key] = true
+            State.freeCameraButtons[key] = true
         end
     end)
     conn(b.InputEnded, function(input)
         if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-            freeCameraButtons[key] = false
+            State.freeCameraButtons[key] = false
         end
     end)
 end
@@ -465,37 +464,37 @@ conn(UIS.InputBegan, function(input, processed)
         [Enum.KeyCode.A] = "Left", [Enum.KeyCode.D] = "Right",
         [Enum.KeyCode.E] = "Up", [Enum.KeyCode.Q] = "Down" }
     local key = map[input.KeyCode]
-    if key then freeCameraButtons[key] = true end
+    if key then State.freeCameraButtons[key] = true end
 end)
 conn(UIS.InputEnded, function(input)
     local map = { [Enum.KeyCode.W] = "Forward", [Enum.KeyCode.S] = "Back",
         [Enum.KeyCode.A] = "Left", [Enum.KeyCode.D] = "Right",
         [Enum.KeyCode.E] = "Up", [Enum.KeyCode.Q] = "Down" }
     local key = map[input.KeyCode]
-    if key then freeCameraButtons[key] = false end
-    if input == freeCameraTouch then freeCameraTouch, freeCameraLastTouch = nil, nil end
+    if key then State.freeCameraButtons[key] = false end
+    if input == State.freeCameraTouch then State.freeCameraTouch, State.freeCameraLastTouch = nil, nil end
 end)
 conn(UIS.InputBegan, function(input)
     if not State.freeCamera or input.UserInputType ~= Enum.UserInputType.Touch then return end
     local p = input.Position
     local topLeft, size = main.AbsolutePosition, main.AbsoluteSize
     local inside = p.X >= topLeft.X and p.X <= topLeft.X + size.X and p.Y >= topLeft.Y and p.Y <= topLeft.Y + size.Y
-    if not inside then freeCameraTouch, freeCameraLastTouch = input, p end
+    if not inside then State.freeCameraTouch, State.freeCameraLastTouch = input, p end
 end)
 conn(UIS.InputChanged, function(input)
     if not State.freeCamera then return end
-    if input.UserInputType == Enum.UserInputType.Touch and input == freeCameraTouch then
+    if input.UserInputType == Enum.UserInputType.Touch and input == State.freeCameraTouch then
         local p = input.Position
-        if freeCameraLastTouch then
-            local d = p - freeCameraLastTouch
-            freeCameraYaw -= d.X * 0.004
-            freeCameraPitch = math.clamp(freeCameraPitch - d.Y * 0.004, -1.45, 1.45)
+        if State.freeCameraLastTouch then
+            local d = p - State.freeCameraLastTouch
+            State.freeCameraYaw -= d.X * 0.004
+            State.freeCameraPitch = math.clamp(State.freeCameraPitch - d.Y * 0.004, -1.45, 1.45)
         end
-        freeCameraLastTouch = p
+        State.freeCameraLastTouch = p
     elseif input.UserInputType == Enum.UserInputType.MouseMovement and UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
         local d = UIS:GetMouseDelta()
-        freeCameraYaw -= d.X * 0.003
-        freeCameraPitch = math.clamp(freeCameraPitch - d.Y * 0.003, -1.45, 1.45)
+        State.freeCameraYaw -= d.X * 0.003
+        State.freeCameraPitch = math.clamp(State.freeCameraPitch - d.Y * 0.003, -1.45, 1.45)
     end
 end)
 
@@ -505,13 +504,12 @@ local function findMyVehicleSeat()
     local seat = hum.SeatPart
     if seat and seat:IsA("VehicleSeat") and seat.Occupant == hum then
         local vehicle = seat:FindFirstAncestorOfClass("Model")
-        if vehicle then lastDrivenVehicle = vehicle end
+        if vehicle then State.lastDrivenVehicle = vehicle end
         return seat
     end
     return nil
 end
 
-local lastDrivenVehicle
 local function hasLocalNetworkOwnership(root, allowDriverFallback, allowReceiveAgeFallback)
     if not root or not root.Parent then
         return false, "No se encontró el conjunto físico del vehículo"
@@ -541,8 +539,8 @@ local function hasLocalNetworkOwnership(root, allowDriverFallback, allowReceiveA
     return true
 end
 
-local escapeCooldown = 0
-local escapeButton
+State.escapeCooldown = 0
+State.escapeButton = nil
 local function chooseRandomSafeSpot()
     local candidates = {}
     for _, obj in ipairs(Workspace:GetDescendants()) do
@@ -577,8 +575,8 @@ local function chooseRandomSafeSpot()
     return nil
 end
 
-escapeButton = button("ESCAPE ALEATORIO: IR A ZONA SEGURA", 321, Color3.fromRGB(105, 82, 38), function()
-    if os.clock() - escapeCooldown < 2.5 then
+State.escapeButton = button("ESCAPE ALEATORIO: IR A ZONA SEGURA", 321, Color3.fromRGB(105, 82, 38), function()
+    if os.clock() - State.escapeCooldown < 2.5 then
         notify("Espera un momento antes de volver a escapar")
         return
     end
@@ -589,7 +587,7 @@ escapeButton = button("ESCAPE ALEATORIO: IR A ZONA SEGURA", 321, Color3.fromRGB(
         notify("Tu personaje no está disponible")
         return
     end
-    escapeCooldown = os.clock()
+    State.escapeCooldown = os.clock()
     local destination = chooseRandomSafeSpot()
     if not destination then
         notify("No encontré una superficie amplia y segura en esta zona")
@@ -624,13 +622,13 @@ local drivingPathBusy, drivingRequestToken = false, 0
 local drivingLastGoal, drivingNextRepath = nil, 0
 
 local function resetDrivingButtons()
-    if autoDriveButton then
-        autoDriveButton.Text = "CONDUCCIÓN AUTÓNOMA CON RUTA"
-        autoDriveButton.BackgroundColor3 = Color3.fromRGB(45, 105, 150)
+    if State.autoDriveButton then
+        State.autoDriveButton.Text = "CONDUCCIÓN AUTÓNOMA CON RUTA"
+        State.autoDriveButton.BackgroundColor3 = Color3.fromRGB(45, 105, 150)
     end
-    if escortButton then
-        escortButton.Text = "MODO ESCOLTA EN VEHÍCULO: OFF"
-        escortButton.BackgroundColor3 = Color3.fromRGB(45, 105, 150)
+    if State.escortButton then
+        State.escortButton.Text = "MODO ESCOLTA EN VEHÍCULO: OFF"
+        State.escortButton.BackgroundColor3 = Color3.fromRGB(45, 105, 150)
     end
 end
 
@@ -747,18 +745,18 @@ local function startDriving(mode)
     State.drivingMode = mode
     drivingPath, drivingWaypointIndex = nil, 1
     if mode == "goto" then
-        autoDriveButton.Text = "DETENER PILOTO AUTOMÁTICO"
-        autoDriveButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
+        State.autoDriveButton.Text = "DETENER PILOTO AUTOMÁTICO"
+        State.autoDriveButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
         notify("Calculando ruta hasta " .. selected.DisplayName)
     else
-        escortButton.Text = "DETENER MODO ESCOLTA"
-        escortButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
+        State.escortButton.Text = "DETENER MODO ESCOLTA"
+        State.escortButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
         notify("Calculando ruta de escolta detrás de " .. selected.DisplayName)
     end
     requestDrivingPath()
 end
 
-autoDriveButton = button("CONDUCCIÓN AUTÓNOMA CON RUTA", 426, Color3.fromRGB(45, 105, 150), function()
+State.autoDriveButton = button("CONDUCCIÓN AUTÓNOMA CON RUTA", 426, Color3.fromRGB(45, 105, 150), function()
     if State.drivingMode == "goto" then
         stopDriving("Piloto automático detenido")
     else
@@ -766,7 +764,7 @@ autoDriveButton = button("CONDUCCIÓN AUTÓNOMA CON RUTA", 426, Color3.fromRGB(4
     end
 end)
 
-escortButton = button("MODO ESCOLTA EN VEHÍCULO: OFF", 461, Color3.fromRGB(45, 105, 150), function()
+State.escortButton = button("MODO ESCOLTA EN VEHÍCULO: OFF", 461, Color3.fromRGB(45, 105, 150), function()
     if State.drivingMode == "escort" then
         stopDriving("Modo escolta desactivado")
     else
@@ -804,23 +802,23 @@ State.spinButton = button("GIRO 360°: OFF", 496, Color3.fromRGB(150, 85, 45), f
 end)
 
 local effectsButton = button("OPTIMIZADOR: OFF", 530, Color3.fromRGB(45, 105, 80), function()
-    effectsOn = not effectsOn
+    State.effectsOn = not State.effectsOn
     for _, obj in ipairs(game:GetDescendants()) do
         if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
             or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles")
             or obj:IsA("PostEffect") or obj:IsA("Highlight") then
-            set(obj, "Enabled", not effectsOn)
+            set(obj, "Enabled", not State.effectsOn)
         elseif obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
-            set(obj, "Enabled", not effectsOn)
+            set(obj, "Enabled", not State.effectsOn)
             set(obj, "Shadows", false)
         end
     end
-    if effectsOn then
+    if State.effectsOn then
         set(Lighting, "GlobalShadows", false)
         set(Lighting, "EnvironmentDiffuseScale", 0)
         set(Lighting, "EnvironmentSpecularScale", 0)
         pcall(function()
-            if savedQualityLevel == nil then savedQualityLevel = settings().Rendering.QualityLevel end
+            if State.savedQualityLevel == nil then State.savedQualityLevel = settings().Rendering.QualityLevel end
             settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
             settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
         end)
@@ -834,10 +832,10 @@ local effectsButton = button("OPTIMIZADOR: OFF", 530, Color3.fromRGB(45, 105, 80
                 end
             end
         end
-        if savedQualityLevel ~= nil then pcall(function() settings().Rendering.QualityLevel = savedQualityLevel end) end
+        if State.savedQualityLevel ~= nil then pcall(function() settings().Rendering.QualityLevel = State.savedQualityLevel end) end
     end
-    effectsButton.Text = "OPTIMIZADOR: " .. (effectsOn and "ON" or "OFF")
-    notify(effectsOn and "Optimización local activada" or "Efectos restaurados; calidad manual puede variar")
+    effectsButton.Text = "OPTIMIZADOR: " .. (State.effectsOn and "ON" or "OFF")
+    notify(State.effectsOn and "Optimización local activada" or "Efectos restaurados; calidad manual puede variar")
 end)
 
 
@@ -845,7 +843,7 @@ end)
 local function makePropertyToggle(text, y, color, getObjects, property, enabledValue, disabledValue)
     local active = false
     local originals = setmetatable({}, {__mode = "k"})
-    table.insert(optimizerRestorers, function()
+    table.insert(State.optimizerRestorers, function()
         for obj, value in pairs(originals) do
             if obj and obj.Parent then pcall(function() obj[property] = value end) end
         end
@@ -905,107 +903,107 @@ makePropertyToggle("SOMBRAS GLOBALES", 843, Color3.fromRGB(45, 105, 80),
 makePropertyToggle("TEXTURAS Y CALCOMANÍAS", 878, Color3.fromRGB(45, 105, 80),
     function() return descendantsOf({"Decal", "Texture"}) end, "Transparency", 1)
 
-local terrain = Workspace:FindFirstChildOfClass("Terrain")
-local terrainDecorationOriginal
-local terrainDecorationOn = false
-table.insert(optimizerRestorers, function()
-    if terrain and terrainDecorationOriginal ~= nil then pcall(function() terrain.Decoration = terrainDecorationOriginal end) end
+State.terrain = Workspace:FindFirstChildOfClass("Terrain")
+State.terrainDecorationOriginal = nil
+State.terrainDecorationOn = false
+table.insert(State.optimizerRestorers, function()
+    if State.terrain and State.terrainDecorationOriginal ~= nil then pcall(function() State.terrain.Decoration = State.terrainDecorationOriginal end) end
 end)
-local terrainButton = button("DECORACIÓN DEL TERRENO: OFF", 913, Color3.fromRGB(45, 105, 80), function()
-    if not terrain then notify("Terreno no disponible"); return end
-    terrainDecorationOn = not terrainDecorationOn
+State.terrainButton = button("DECORACIÓN DEL TERRENO: OFF", 913, Color3.fromRGB(45, 105, 80), function()
+    if not State.terrain then notify("Terreno no disponible"); return end
+    State.terrainDecorationOn = not State.terrainDecorationOn
     pcall(function()
-        if terrainDecorationOriginal == nil then terrainDecorationOriginal = terrain.Decoration end
-        if terrainDecorationOn then
-            terrain.Decoration = false
+        if State.terrainDecorationOriginal == nil then State.terrainDecorationOriginal = State.terrain.Decoration end
+        if State.terrainDecorationOn then
+            State.terrain.Decoration = false
         else
-            terrain.Decoration = terrainDecorationOriginal
+            State.terrain.Decoration = State.terrainDecorationOriginal
         end
     end)
-    terrainButton.Text = "DECORACIÓN DEL TERRENO: " .. (terrainDecorationOn and "ON" or "OFF")
-    terrainButton.BackgroundColor3 = terrainDecorationOn and Color3.fromRGB(155, 65, 75) or Color3.fromRGB(45, 105, 80)
-    notify(terrainDecorationOn and "Decoración del terreno reducida" or "Decoración del terreno restaurada")
+    State.terrainButton.Text = "DECORACIÓN DEL TERRENO: " .. (State.terrainDecorationOn and "ON" or "OFF")
+    State.terrainButton.BackgroundColor3 = State.terrainDecorationOn and Color3.fromRGB(155, 65, 75) or Color3.fromRGB(45, 105, 80)
+    notify(State.terrainDecorationOn and "Decoración del terreno reducida" or "Decoración del terreno restaurada")
 end)
 
-local waterOriginal = {}
-local waterReduced = false
-table.insert(optimizerRestorers, function()
-    if terrain then
-        for prop, value in pairs(waterOriginal) do pcall(function() terrain[prop] = value end) end
+State.waterOriginal = {}
+State.waterReduced = false
+table.insert(State.optimizerRestorers, function()
+    if State.terrain then
+        for prop, value in pairs(State.waterOriginal) do pcall(function() State.terrain[prop] = value end) end
     end
 end)
-local waterButton = button("AGUA SIMPLE: OFF", 948, Color3.fromRGB(45, 105, 80), function()
-    if not terrain then notify("Terreno no disponible"); return end
-    waterReduced = not waterReduced
+State.waterButton = button("AGUA SIMPLE: OFF", 948, Color3.fromRGB(45, 105, 80), function()
+    if not State.terrain then notify("Terreno no disponible"); return end
+    State.waterReduced = not State.waterReduced
     for _, prop in ipairs({"WaterWaveSize", "WaterWaveSpeed", "WaterReflectance"}) do
         pcall(function()
-            if waterOriginal[prop] == nil then waterOriginal[prop] = terrain[prop] end
-            terrain[prop] = waterReduced and 0 or waterOriginal[prop]
+            if State.waterOriginal[prop] == nil then State.waterOriginal[prop] = State.terrain[prop] end
+            State.terrain[prop] = State.waterReduced and 0 or State.waterOriginal[prop]
         end)
     end
-    waterButton.Text = "AGUA SIMPLE: " .. (waterReduced and "ON" or "OFF")
-    waterButton.BackgroundColor3 = waterReduced and Color3.fromRGB(155, 65, 75) or Color3.fromRGB(45, 105, 80)
-    notify(waterReduced and "Efectos del agua reducidos" or "Agua restaurada")
+    State.waterButton.Text = "AGUA SIMPLE: " .. (State.waterReduced and "ON" or "OFF")
+    State.waterButton.BackgroundColor3 = State.waterReduced and Color3.fromRGB(155, 65, 75) or Color3.fromRGB(45, 105, 80)
+    notify(State.waterReduced and "Efectos del agua reducidos" or "Agua restaurada")
 end)
 
-local qualityOriginal
-local meshDetailOriginal
-local lowQualityOn = false
-table.insert(optimizerRestorers, function()
-    if qualityOriginal ~= nil then pcall(function() settings().Rendering.QualityLevel = qualityOriginal end) end
-    if meshDetailOriginal ~= nil then pcall(function() settings().Rendering.MeshPartDetailLevel = meshDetailOriginal end) end
+State.qualityOriginal = nil
+State.meshDetailOriginal = nil
+State.lowQualityOn = false
+table.insert(State.optimizerRestorers, function()
+    if State.qualityOriginal ~= nil then pcall(function() settings().Rendering.QualityLevel = State.qualityOriginal end) end
+    if State.meshDetailOriginal ~= nil then pcall(function() settings().Rendering.MeshPartDetailLevel = State.meshDetailOriginal end) end
 end)
-local renderPreset = 0
-local renderLevels = {
+State.renderPreset = 0
+State.renderLevels = {
     {quality = Enum.QualityLevel.Level01, label = "BAJA"},
     {quality = Enum.QualityLevel.Level05, label = "MEDIA"},
     {quality = Enum.QualityLevel.Level10, label = "ALTA"}
 }
-local qualityButton = button("RENDER / CALIDAD: ACTUAL", 983, Color3.fromRGB(95, 78, 42), function()
-    if qualityOriginal == nil then
+State.qualityButton = button("RENDER / CALIDAD: ACTUAL", 983, Color3.fromRGB(95, 78, 42), function()
+    if State.qualityOriginal == nil then
         pcall(function()
-            qualityOriginal = settings().Rendering.QualityLevel
-            meshDetailOriginal = settings().Rendering.MeshPartDetailLevel
+            State.qualityOriginal = settings().Rendering.QualityLevel
+            State.meshDetailOriginal = settings().Rendering.MeshPartDetailLevel
         end)
     end
-    renderPreset = (renderPreset % #renderLevels) + 1
-    local preset = renderLevels[renderPreset]
+    State.renderPreset = (State.renderPreset % #State.renderLevels) + 1
+    local preset = State.renderLevels[State.renderPreset]
     local ok = pcall(function()
         settings().Rendering.QualityLevel = preset.quality
-        if renderPreset == 1 then
+        if State.renderPreset == 1 then
             settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
-        elseif meshDetailOriginal ~= nil then
-            settings().Rendering.MeshPartDetailLevel = meshDetailOriginal
+        elseif State.meshDetailOriginal ~= nil then
+            settings().Rendering.MeshPartDetailLevel = State.meshDetailOriginal
         end
     end)
-    qualityButton.Text = "RENDER / CALIDAD: " .. preset.label
-    qualityButton.BackgroundColor3 = renderPreset == 1 and Color3.fromRGB(55, 105, 75) or Color3.fromRGB(95, 78, 42)
+    State.qualityButton.Text = "RENDER / CALIDAD: " .. preset.label
+    State.qualityButton.BackgroundColor3 = State.renderPreset == 1 and Color3.fromRGB(55, 105, 75) or Color3.fromRGB(95, 78, 42)
     notify(ok and ("Perfil gráfico " .. preset.label .. " solicitado; no cambia la resolución real") or "Roblox no permitió modificar el nivel gráfico")
 end)
 
 -- TURBO EXTREMO: modifica las propiedades del VehicleSeat local mientras conduces.
-local turboEnabled = false
-local turboSeat = nil
-local turboOriginals = setmetatable({}, {__mode = "k"})
-local turboButton
+State.turboEnabled = false
+State.turboSeat = nil
+State.turboOriginals = setmetatable({}, {__mode = "k"})
+State.turboButton = nil
 local function restoreTurboSeat(seat)
-    local values = seat and turboOriginals[seat]
+    local values = seat and State.turboOriginals[seat]
     if values then
         for property, value in pairs(values) do
             pcall(function() seat[property] = value end)
         end
-        turboOriginals[seat] = nil
+        State.turboOriginals[seat] = nil
     end
 end
 local function applyTurbo(seat)
     if not seat or not seat.Parent then return false end
-    if not turboOriginals[seat] then
+    if not State.turboOriginals[seat] then
         local values = {}
         for _, property in ipairs({"MaxSpeed", "Torque", "TurnSpeed"}) do
             local ok, value = pcall(function() return seat[property] end)
             if ok then values[property] = value end
         end
-        turboOriginals[seat] = values
+        State.turboOriginals[seat] = values
     end
     local ok = pcall(function()
         seat.MaxSpeed = 300
@@ -1014,84 +1012,84 @@ local function applyTurbo(seat)
     end)
     return ok
 end
-turboButton = button("SUPER VELOCIDAD: OFF", 1018, Color3.fromRGB(155, 95, 35), function()
-    turboEnabled = not turboEnabled
-    if turboEnabled then
+State.turboButton = button("SUPER VELOCIDAD: OFF", 1018, Color3.fromRGB(155, 95, 35), function()
+    State.turboEnabled = not State.turboEnabled
+    if State.turboEnabled then
         local seat = findMyVehicleSeat()
         if not seat then
-            turboEnabled = false
+            State.turboEnabled = false
             notify("Siéntate primero en tu propio vehículo")
             return
         end
-        turboSeat = seat
+        State.turboSeat = seat
         if applyTurbo(seat) then
-            turboButton.Text = "SUPER VELOCIDAD: ON"
-            turboButton.BackgroundColor3 = Color3.fromRGB(190, 65, 45)
+            State.turboButton.Text = "SUPER VELOCIDAD: ON"
+            State.turboButton.BackgroundColor3 = Color3.fromRGB(190, 65, 45)
             notify("Turbo aplicado al VehicleSeat; el servidor puede limitarlo")
         else
-            turboEnabled = false
-            turboSeat = nil
+            State.turboEnabled = false
+            State.turboSeat = nil
             notify("Este vehículo no permite modificar esas propiedades")
         end
     else
-        restoreTurboSeat(turboSeat)
-        turboSeat = nil
-        turboButton.Text = "SUPER VELOCIDAD: OFF"
-        turboButton.BackgroundColor3 = Color3.fromRGB(155, 95, 35)
+        restoreTurboSeat(State.turboSeat)
+        State.turboSeat = nil
+        State.turboButton.Text = "SUPER VELOCIDAD: OFF"
+        State.turboButton.BackgroundColor3 = Color3.fromRGB(155, 95, 35)
         notify("Valores originales del vehículo restaurados")
     end
 end)
 
 
 -- VUELO SUPERMAN: movimiento local del personaje con controles táctiles/teclado.
-local flightEnabled = false
-local flightRoot, flightHumanoid, flightVelocity, flightGyro
-local flightSavedAutoRotate
-local flightControls = {Forward=false, Back=false, Left=false, Right=false, Up=false, Down=false}
-local flightButton
+State.flightEnabled = false
+State.flightRoot, State.flightHumanoid, State.flightVelocity, State.flightGyro = nil, nil, nil, nil
+State.flightSavedAutoRotate = nil
+State.flightControls = {Forward=false, Back=false, Left=false, Right=false, Up=false, Down=false}
+State.flightButton = nil
 local function stopFlight(message)
-    flightEnabled = false
-    if flightVelocity then flightVelocity:Destroy(); flightVelocity = nil end
-    if flightGyro then flightGyro:Destroy(); flightGyro = nil end
-    if flightHumanoid and flightHumanoid.Parent and flightSavedAutoRotate ~= nil then
-        flightHumanoid.AutoRotate = flightSavedAutoRotate
-        pcall(function() flightHumanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+    State.flightEnabled = false
+    if State.flightVelocity then State.flightVelocity:Destroy(); State.flightVelocity = nil end
+    if State.flightGyro then State.flightGyro:Destroy(); State.flightGyro = nil end
+    if State.flightHumanoid and State.flightHumanoid.Parent and State.flightSavedAutoRotate ~= nil then
+        State.flightHumanoid.AutoRotate = State.flightSavedAutoRotate
+        pcall(function() State.flightHumanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end)
     end
-    flightRoot, flightHumanoid = nil, nil
-    for key in pairs(flightControls) do flightControls[key] = false end
-    if flightButton then
-        flightButton.Text = "VUELO SUPERMAN: OFF"
-        flightButton.BackgroundColor3 = Color3.fromRGB(35, 105, 155)
+    State.flightRoot, State.flightHumanoid = nil, nil
+    for key in pairs(State.flightControls) do State.flightControls[key] = false end
+    if State.flightButton then
+        State.flightButton.Text = "VUELO SUPERMAN: OFF"
+        State.flightButton.BackgroundColor3 = Color3.fromRGB(35, 105, 155)
     end
     if message then notify(message) end
 end
 
-flightButton = button("VUELO SUPERMAN: OFF", 1053, Color3.fromRGB(35, 105, 155), function()
-    if flightEnabled then stopFlight("Vuelo desactivado"); return end
+State.flightButton = button("VUELO SUPERMAN: OFF", 1053, Color3.fromRGB(35, 105, 155), function()
+    if State.flightEnabled then stopFlight("Vuelo desactivado"); return end
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
     if not hum or not root or hum.Health <= 0 then notify("Tu personaje no está disponible"); return end
-    flightEnabled = true
-    flightRoot, flightHumanoid = root, hum
-    flightSavedAutoRotate = hum.AutoRotate
+    State.flightEnabled = true
+    State.flightRoot, State.flightHumanoid = root, hum
+    State.flightSavedAutoRotate = hum.AutoRotate
     hum.AutoRotate = false
     hum:ChangeState(Enum.HumanoidStateType.Physics)
-    flightVelocity = Instance.new("BodyVelocity")
-    flightVelocity.Name = "ChaosSupermanVelocity"
-    flightVelocity.MaxForce = Vector3.new(1e9, 1e9, 1e9)
-    flightVelocity.P = 35000
-    flightVelocity.Velocity = Vector3.zero
-    flightVelocity.Parent = root
-    flightGyro = Instance.new("BodyGyro")
-    flightGyro.Name = "ChaosSupermanGyro"
-    flightGyro.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
-    flightGyro.P = 25000
-    flightGyro.D = 900
-    flightGyro.CFrame = root.CFrame
-    flightGyro.Parent = root
-    flightButton.Text = "VUELO SUPERMAN: ON"
-    flightButton.BackgroundColor3 = Color3.fromRGB(35, 155, 115)
+    State.flightVelocity = Instance.new("BodyVelocity")
+    State.flightVelocity.Name = "ChaosSupermanVelocity"
+    State.flightVelocity.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+    State.flightVelocity.P = 35000
+    State.flightVelocity.Velocity = Vector3.zero
+    State.flightVelocity.Parent = root
+    State.flightGyro = Instance.new("BodyGyro")
+    State.flightGyro.Name = "ChaosSupermanGyro"
+    State.flightGyro.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
+    State.flightGyro.P = 25000
+    State.flightGyro.D = 900
+    State.flightGyro.CFrame = root.CFrame
+    State.flightGyro.Parent = root
+    State.flightButton.Text = "VUELO SUPERMAN: ON"
+    State.flightButton.BackgroundColor3 = Color3.fromRGB(35, 155, 115)
     notify("¡Modo Superman activado! Usa los controles de vuelo")
 end)
 
@@ -1109,15 +1107,15 @@ local function flightMoveButton(text, x, y, key)
     local stroke = Instance.new("UIStroke", b)
     stroke.Color = Color3.fromRGB(85, 175, 235)
     stroke.Transparency = 0.55
-    flightControls[key] = false
+    State.flightControls[key] = false
     conn(b.InputBegan, function(input)
         if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-            flightControls[key] = true
+            State.flightControls[key] = true
         end
     end)
     conn(b.InputEnded, function(input)
         if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-            flightControls[key] = false
+            State.flightControls[key] = false
         end
     end)
 end
@@ -1128,40 +1126,40 @@ flightMoveButton("DERECHA →", 10 + (main.AbsoluteSize.X / 2) - 15, 1124, "Righ
 flightMoveButton("SUBIR", 10, 1158, "Up")
 flightMoveButton("BAJAR", 10 + (main.AbsoluteSize.X / 2) - 15, 1158, "Down")
 
-local flightKeyMap = {
+State.flightKeyMap = {
     [Enum.KeyCode.W]="Forward", [Enum.KeyCode.S]="Back",
     [Enum.KeyCode.A]="Left", [Enum.KeyCode.D]="Right",
     [Enum.KeyCode.Space]="Up", [Enum.KeyCode.LeftControl]="Down"
 }
 conn(UIS.InputBegan, function(input, processed)
     if processed then return end
-    local key = flightKeyMap[input.KeyCode]
-    if key then flightControls[key] = true end
+    local key = State.flightKeyMap[input.KeyCode]
+    if key then State.flightControls[key] = true end
 end)
 conn(UIS.InputEnded, function(input)
-    local key = flightKeyMap[input.KeyCode]
-    if key then flightControls[key] = false end
+    local key = State.flightKeyMap[input.KeyCode]
+    if key then State.flightControls[key] = false end
 end)
 
 
 -- VUELO VEHICULAR FÍSICO: aplica fuerzas al conjunto del vehículo, no lo teletransporta.
 vehicleFlight = false
-local vehicleFlightSpeed = 90
-local vehicleFlightMinSpeed, vehicleFlightMaxSpeed, vehicleFlightStep = 20, 300, 10
-local vehicleFlightControls = {Forward=false, Back=false, Left=false, Right=false, Up=false, Down=false}
-local vehicleFlightRoot, vehicleFlightVelocity, vehicleFlightGyro, vehicleFlightModel
-local vehicleFlightYaw = 0
-local vehicleFlightButton, vehicleSpeedLabel
+State.vehicleFlightSpeed = 90
+State.vehicleFlightMinSpeed, State.vehicleFlightMaxSpeed, State.vehicleFlightStep = 20, 300, 10
+State.vehicleFlightControls = {Forward=false, Back=false, Left=false, Right=false, Up=false, Down=false}
+State.vehicleFlightRoot, State.vehicleFlightVelocity, State.vehicleFlightGyro, State.vehicleFlightModel = nil, nil, nil, nil
+State.vehicleFlightYaw = 0
+State.vehicleFlightButton, State.vehicleSpeedLabel = nil, nil
 stopVehicleFlight = function(message)
     vehicleFlight = false
-    if vehicleFlightVelocity then pcall(function() vehicleFlightVelocity:Destroy() end) end
-    if vehicleFlightGyro then pcall(function() vehicleFlightGyro:Destroy() end) end
-    vehicleFlightVelocity, vehicleFlightGyro = nil, nil
-    vehicleFlightRoot, vehicleFlightModel = nil, nil
-    for key in pairs(vehicleFlightControls) do vehicleFlightControls[key] = false end
-    if vehicleFlightButton then
-        vehicleFlightButton.Text = "VUELO VEHICULAR FÍSICO: OFF"
-        vehicleFlightButton.BackgroundColor3 = Color3.fromRGB(35, 105, 155)
+    if State.vehicleFlightVelocity then pcall(function() State.vehicleFlightVelocity:Destroy() end) end
+    if State.vehicleFlightGyro then pcall(function() State.vehicleFlightGyro:Destroy() end) end
+    State.vehicleFlightVelocity, State.vehicleFlightGyro = nil, nil
+    State.vehicleFlightRoot, State.vehicleFlightModel = nil, nil
+    for key in pairs(State.vehicleFlightControls) do State.vehicleFlightControls[key] = false end
+    if State.vehicleFlightButton then
+        State.vehicleFlightButton.Text = "VUELO VEHICULAR FÍSICO: OFF"
+        State.vehicleFlightButton.BackgroundColor3 = Color3.fromRGB(35, 105, 155)
     end
     if message then notify(message) end
 end
@@ -1182,39 +1180,39 @@ local function startVehicleFlight()
     local owns, reason = hasLocalNetworkOwnership(root, true)
     if not owns then notify(reason); return false end
     local ok, err = pcall(function()
-        vehicleFlightVelocity = Instance.new("BodyVelocity")
-        vehicleFlightVelocity.Name = "BrookhavenPrimeVehicleFlightVelocity"
-        vehicleFlightVelocity.MaxForce = Vector3.new(1e9, 1e9, 1e9)
-        vehicleFlightVelocity.P = 50000
-        vehicleFlightVelocity.Velocity = Vector3.zero
-        vehicleFlightVelocity.Parent = root
+        State.vehicleFlightVelocity = Instance.new("BodyVelocity")
+        State.vehicleFlightVelocity.Name = "BrookhavenPrimeVehicleFlightVelocity"
+        State.vehicleFlightVelocity.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+        State.vehicleFlightVelocity.P = 50000
+        State.vehicleFlightVelocity.Velocity = Vector3.zero
+        State.vehicleFlightVelocity.Parent = root
 
-        vehicleFlightGyro = Instance.new("BodyGyro")
-        vehicleFlightGyro.Name = "BrookhavenPrimeVehicleFlightGyro"
-        vehicleFlightGyro.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
-        vehicleFlightGyro.P = 50000
-        vehicleFlightGyro.D = 1800
-        vehicleFlightGyro.CFrame = root.CFrame
-        vehicleFlightGyro.Parent = root
+        State.vehicleFlightGyro = Instance.new("BodyGyro")
+        State.vehicleFlightGyro.Name = "BrookhavenPrimeVehicleFlightGyro"
+        State.vehicleFlightGyro.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
+        State.vehicleFlightGyro.P = 50000
+        State.vehicleFlightGyro.D = 1800
+        State.vehicleFlightGyro.CFrame = root.CFrame
+        State.vehicleFlightGyro.Parent = root
     end)
     if not ok then
-        if vehicleFlightVelocity then pcall(function() vehicleFlightVelocity:Destroy() end) end
-        if vehicleFlightGyro then pcall(function() vehicleFlightGyro:Destroy() end) end
-        vehicleFlightVelocity, vehicleFlightGyro = nil, nil
+        if State.vehicleFlightVelocity then pcall(function() State.vehicleFlightVelocity:Destroy() end) end
+        if State.vehicleFlightGyro then pcall(function() State.vehicleFlightGyro:Destroy() end) end
+        State.vehicleFlightVelocity, State.vehicleFlightGyro = nil, nil
         notify("No se pudieron aplicar las fuerzas al vehículo: " .. tostring(err))
         return false
     end
     local look = root.CFrame.LookVector
-    vehicleFlightYaw = math.atan2(-look.X, -look.Z)
-    vehicleFlightRoot, vehicleFlightModel = root, vehicle
+    State.vehicleFlightYaw = math.atan2(-look.X, -look.Z)
+    State.vehicleFlightRoot, State.vehicleFlightModel = root, vehicle
     vehicleFlight = true
-    vehicleFlightButton.Text = "VUELO VEHICULAR FÍSICO: ON"
-    vehicleFlightButton.BackgroundColor3 = Color3.fromRGB(35, 155, 115)
+    State.vehicleFlightButton.Text = "VUELO VEHICULAR FÍSICO: ON"
+    State.vehicleFlightButton.BackgroundColor3 = Color3.fromRGB(35, 155, 115)
     notify("Vuelo físico activado; los demás lo verán si la propiedad de red se mantiene")
     return true
 end
 
-vehicleFlightButton = button("VUELO VEHICULAR FÍSICO: OFF", 1195, Color3.fromRGB(35, 105, 155), function()
+State.vehicleFlightButton = button("VUELO VEHICULAR FÍSICO: OFF", 1195, Color3.fromRGB(35, 105, 155), function()
     if vehicleFlight then
         stopVehicleFlight("Vuelo vehicular detenido; fuerzas retiradas")
     else
@@ -1222,8 +1220,8 @@ vehicleFlightButton = button("VUELO VEHICULAR FÍSICO: OFF", 1195, Color3.fromRG
     end
 end)
 
-vehicleSpeedLabel = label("VELOCIDAD DE VUELO: " .. vehicleFlightSpeed, 1230, 22, 12)
-vehicleSpeedLabel.TextColor3 = Color3.fromRGB(255, 220, 130)
+State.vehicleSpeedLabel = label("VELOCIDAD DE VUELO: " .. State.vehicleFlightSpeed, 1230, 22, 12)
+State.vehicleSpeedLabel.TextColor3 = Color3.fromRGB(255, 220, 130)
 local function vehicleSpeedButton(text, x, change)
     local b = Instance.new("TextButton")
     b.Size = UDim2.new(0.5, -15, 0, 27)
@@ -1236,13 +1234,13 @@ local function vehicleSpeedButton(text, x, change)
     b.Parent = content
     Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
     conn(b.Activated, function()
-        vehicleFlightSpeed = math.clamp(vehicleFlightSpeed + change, vehicleFlightMinSpeed, vehicleFlightMaxSpeed)
-        vehicleSpeedLabel.Text = "VELOCIDAD DE VUELO: " .. vehicleFlightSpeed
-        notify("Velocidad aérea ajustada a " .. vehicleFlightSpeed)
+        State.vehicleFlightSpeed = math.clamp(State.vehicleFlightSpeed + change, State.vehicleFlightMinSpeed, State.vehicleFlightMaxSpeed)
+        State.vehicleSpeedLabel.Text = "VELOCIDAD DE VUELO: " .. State.vehicleFlightSpeed
+        notify("Velocidad aérea ajustada a " .. State.vehicleFlightSpeed)
     end)
 end
-vehicleSpeedButton("− MÁS LENTO", 10, -vehicleFlightStep)
-vehicleSpeedButton("+ MÁS RÁPIDO", 10 + (main.AbsoluteSize.X / 2) - 15, vehicleFlightStep)
+vehicleSpeedButton("− MÁS LENTO", 10, -State.vehicleFlightStep)
+vehicleSpeedButton("+ MÁS RÁPIDO", 10 + (main.AbsoluteSize.X / 2) - 15, State.vehicleFlightStep)
 
 local function vehicleFlightMoveButton(text, x, y, key)
     local b = Instance.new("TextButton")
@@ -1255,15 +1253,15 @@ local function vehicleFlightMoveButton(text, x, y, key)
     b.TextSize = 11
     b.Parent = content
     Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
-    vehicleFlightControls[key] = false
+    State.vehicleFlightControls[key] = false
     conn(b.InputBegan, function(input)
         if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-            vehicleFlightControls[key] = true
+            State.vehicleFlightControls[key] = true
         end
     end)
     conn(b.InputEnded, function(input)
         if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-            vehicleFlightControls[key] = false
+            State.vehicleFlightControls[key] = false
         end
     end)
 end
@@ -1275,45 +1273,45 @@ vehicleFlightMoveButton("SUBIR", 10, 1358, "Up")
 vehicleFlightMoveButton("BAJAR", 10 + (main.AbsoluteSize.X / 2) - 15, 1358, "Down")
 
 -- REMOTE VEHICLE: only runs when this client actually owns the vehicle's network physics.
-local remoteDrive = false
-local remoteModel, remoteRoot, remoteVelocity, remoteGyro
-local remoteYaw, remoteSpeed = 0, 52
-local remoteControls = {Forward=false, Back=false, Left=false, Right=false}
-local remoteCameraSubject
-local remoteOwnershipValid = false
-local remoteOwnershipNextCheck = 0
-local remoteButton
+State.remoteDrive = false
+State.remoteModel, State.remoteRoot, State.remoteVelocity, State.remoteGyro = nil, nil, nil, nil
+State.remoteYaw, State.remoteSpeed = 0, 52
+State.remoteControls = {Forward=false, Back=false, Left=false, Right=false}
+State.remoteCameraSubject = nil
+State.remoteOwnershipValid = false
+State.remoteOwnershipNextCheck = 0
+State.remoteButton = nil
 
 local function stopRemoteDrive(message)
-    remoteDrive = false
-    if remoteVelocity then pcall(function() remoteVelocity:Destroy() end) end
-    if remoteGyro then pcall(function() remoteGyro:Destroy() end) end
-    remoteVelocity, remoteGyro, remoteRoot, remoteModel = nil, nil, nil, nil
-    for key in pairs(remoteControls) do remoteControls[key] = false end
+    State.remoteDrive = false
+    if State.remoteVelocity then pcall(function() State.remoteVelocity:Destroy() end) end
+    if State.remoteGyro then pcall(function() State.remoteGyro:Destroy() end) end
+    State.remoteVelocity, State.remoteGyro, State.remoteRoot, State.remoteModel = nil, nil, nil, nil
+    for key in pairs(State.remoteControls) do State.remoteControls[key] = false end
     local cam = Workspace.CurrentCamera
-    if cam and remoteCameraSubject then pcall(function() cam.CameraSubject = remoteCameraSubject end) end
-    remoteCameraSubject = nil
-    remoteOwnershipValid = false
-    remoteOwnershipNextCheck = 0
-    if remoteButton then
-        remoteButton.Text = "CONTROL REMOTO DEL VEHÍCULO: OFF"
-        remoteButton.BackgroundColor3 = Color3.fromRGB(55, 95, 145)
+    if cam and State.remoteCameraSubject then pcall(function() cam.CameraSubject = State.remoteCameraSubject end) end
+    State.remoteCameraSubject = nil
+    State.remoteOwnershipValid = false
+    State.remoteOwnershipNextCheck = 0
+    if State.remoteButton then
+        State.remoteButton.Text = "CONTROL REMOTO DEL VEHÍCULO: OFF"
+        State.remoteButton.BackgroundColor3 = Color3.fromRGB(55, 95, 145)
     end
     if message then notify(message) end
 end
 
 local function startRemoteDrive()
-    if remoteDrive then
+    if State.remoteDrive then
         stopRemoteDrive("Control remoto desactivado")
         return
     end
     local occupiedSeat = findMyVehicleSeat()
     if occupiedSeat then
-        lastDrivenVehicle = occupiedSeat:FindFirstAncestorOfClass("Model")
+        State.lastDrivenVehicle = occupiedSeat:FindFirstAncestorOfClass("Model")
         notify("Bájate del coche; quédate cerca y vuelve a tocar CONTROL REMOTO")
         return
     end
-    local vehicle = lastDrivenVehicle
+    local vehicle = State.lastDrivenVehicle
     if not vehicle or not vehicle.Parent then
         notify("Primero conduce un vehículo y bájate cerca de él")
         return
@@ -1343,60 +1341,60 @@ local function startRemoteDrive()
         return
     end
     local ok, err = pcall(function()
-        remoteVelocity = Instance.new("BodyVelocity")
-        remoteVelocity.Name = "BrookhavenPrimeRemoteVelocity"
-        remoteVelocity.MaxForce = Vector3.new(1e8, 0, 1e8)
-        remoteVelocity.P = 32000
-        remoteVelocity.Velocity = Vector3.zero
-        remoteVelocity.Parent = root
+        State.remoteVelocity = Instance.new("BodyVelocity")
+        State.remoteVelocity.Name = "BrookhavenPrimeRemoteVelocity"
+        State.remoteVelocity.MaxForce = Vector3.new(1e8, 0, 1e8)
+        State.remoteVelocity.P = 32000
+        State.remoteVelocity.Velocity = Vector3.zero
+        State.remoteVelocity.Parent = root
 
-        remoteGyro = Instance.new("BodyGyro")
-        remoteGyro.Name = "BrookhavenPrimeRemoteGyro"
-        remoteGyro.MaxTorque = Vector3.new(0, 1e8, 0)
-        remoteGyro.P = 22000
-        remoteGyro.D = 1600
-        remoteGyro.CFrame = root.CFrame
-        remoteGyro.Parent = root
+        State.remoteGyro = Instance.new("BodyGyro")
+        State.remoteGyro.Name = "BrookhavenPrimeRemoteGyro"
+        State.remoteGyro.MaxTorque = Vector3.new(0, 1e8, 0)
+        State.remoteGyro.P = 22000
+        State.remoteGyro.D = 1600
+        State.remoteGyro.CFrame = root.CFrame
+        State.remoteGyro.Parent = root
     end)
     if not ok then
-        if remoteVelocity then pcall(function() remoteVelocity:Destroy() end) end
-        if remoteGyro then pcall(function() remoteGyro:Destroy() end) end
-        remoteVelocity, remoteGyro = nil, nil
+        if State.remoteVelocity then pcall(function() State.remoteVelocity:Destroy() end) end
+        if State.remoteGyro then pcall(function() State.remoteGyro:Destroy() end) end
+        State.remoteVelocity, State.remoteGyro = nil, nil
         notify("No se pudo iniciar el control remoto: " .. tostring(err))
         return
     end
-    remoteModel, remoteRoot = vehicle, root
-    remoteOwnershipValid = true
-    remoteOwnershipNextCheck = os.clock() + 0.35
-    remoteYaw = math.atan2(-root.CFrame.LookVector.X, -root.CFrame.LookVector.Z)
+    State.remoteModel, State.remoteRoot = vehicle, root
+    State.remoteOwnershipValid = true
+    State.remoteOwnershipNextCheck = os.clock() + 0.35
+    State.remoteYaw = math.atan2(-root.CFrame.LookVector.X, -root.CFrame.LookVector.Z)
     local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
     local cam = Workspace.CurrentCamera
-    remoteCameraSubject = cam and cam.CameraSubject or hum
+    State.remoteCameraSubject = cam and cam.CameraSubject or hum
     if cam then cam.CameraSubject = root end
-    remoteDrive = true
-    remoteButton.Text = "DETENER CONTROL REMOTO"
-    remoteButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
+    State.remoteDrive = true
+    State.remoteButton.Text = "DETENER CONTROL REMOTO"
+    State.remoteButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
     notify("Control remoto activo; depende de que Roblox mantenga la simulación física en tu cliente")
 end
 
-remoteButton = button("CONTROL REMOTO DEL VEHÍCULO: OFF", 565, Color3.fromRGB(55, 95, 145), startRemoteDrive)
+State.remoteButton = button("CONTROL REMOTO DEL VEHÍCULO: OFF", 565, Color3.fromRGB(55, 95, 145), startRemoteDrive)
 
 -- TRANSFORMER: handling profiles, not cosmetic model swaps.
-local vehicleModeIndex = 0
-local vehicleModeNames = {"NORMAL", "SPORT", "TODOTERRENO", "AÉREO"}
-local vehicleModeSeat, vehicleModeRoot, vehicleModeGyro
-local vehicleModeOriginals = {}
-local vehicleModeButton
+State.vehicleModeIndex = 0
+State.vehicleModeNames = {"NORMAL", "SPORT", "TODOTERRENO", "AÉREO"}
+State.vehicleModeSeat, State.vehicleModeRoot, State.vehicleModeGyro = nil, nil, nil
+State.vehicleModeOriginals = {}
+State.vehicleModeButton = nil
 
 local function restoreVehicleMode()
-    if vehicleModeSeat and vehicleModeOriginals[vehicleModeSeat] then
-        for property, value in pairs(vehicleModeOriginals[vehicleModeSeat]) do
-            pcall(function() vehicleModeSeat[property] = value end)
+    if State.vehicleModeSeat and State.vehicleModeOriginals[State.vehicleModeSeat] then
+        for property, value in pairs(State.vehicleModeOriginals[State.vehicleModeSeat]) do
+            pcall(function() State.vehicleModeSeat[property] = value end)
         end
-        vehicleModeOriginals[vehicleModeSeat] = nil
+        State.vehicleModeOriginals[State.vehicleModeSeat] = nil
     end
-    if vehicleModeGyro then pcall(function() vehicleModeGyro:Destroy() end) end
-    vehicleModeGyro, vehicleModeSeat, vehicleModeRoot = nil, nil, nil
+    if State.vehicleModeGyro then pcall(function() State.vehicleModeGyro:Destroy() end) end
+    State.vehicleModeGyro, State.vehicleModeSeat, State.vehicleModeRoot = nil, nil, nil
 end
 
 local function setVehicleMode(modeIndex)
@@ -1406,10 +1404,10 @@ local function setVehicleMode(modeIndex)
     if modeIndex == 0 then
         if vehicleFlight then stopVehicleFlight("Modo normal: vuelo vehicular detenido") end
         restoreVehicleMode()
-        vehicleModeIndex = 0
-        if vehicleModeButton then
-            vehicleModeButton.Text = "MODO TRANSFORMER: NORMAL"
-            vehicleModeButton.BackgroundColor3 = Color3.fromRGB(90, 90, 100)
+        State.vehicleModeIndex = 0
+        if State.vehicleModeButton then
+            State.vehicleModeButton.Text = "MODO TRANSFORMER: NORMAL"
+            State.vehicleModeButton.BackgroundColor3 = Color3.fromRGB(90, 90, 100)
         end
         notify("Configuración original del vehículo restaurada")
         return true
@@ -1420,18 +1418,18 @@ local function setVehicleMode(modeIndex)
     end
     local owns, reason = hasLocalNetworkOwnership(root, true)
     if not owns then notify(reason); return false end
-    if vehicleModeSeat ~= seat then
+    if State.vehicleModeSeat ~= seat then
         restoreVehicleMode()
         local originals = {}
         for _, property in ipairs({"MaxSpeed", "Torque", "TurnSpeed"}) do
             local ok, value = pcall(function() return seat[property] end)
             if ok then originals[property] = value end
         end
-        vehicleModeOriginals[seat] = originals
-        vehicleModeSeat, vehicleModeRoot = seat, root
+        State.vehicleModeOriginals[seat] = originals
+        State.vehicleModeSeat, State.vehicleModeRoot = seat, root
     end
     if vehicleFlight then stopVehicleFlight("Cambiando perfil del vehículo") end
-    if vehicleModeGyro then pcall(function() vehicleModeGyro:Destroy() end); vehicleModeGyro = nil end
+    if State.vehicleModeGyro then pcall(function() State.vehicleModeGyro:Destroy() end); State.vehicleModeGyro = nil end
 
     local profiles = {
         [1] = {MaxSpeed=220, Torque=95000, TurnSpeed=12, label="SPORT"},
@@ -1450,57 +1448,57 @@ local function setVehicleMode(modeIndex)
         notify("Este vehículo no acepta perfiles de manejo")
         return false
     end
-    vehicleModeIndex = modeIndex
+    State.vehicleModeIndex = modeIndex
     if modeIndex == 2 then
-        vehicleModeGyro = Instance.new("BodyGyro")
-        vehicleModeGyro.Name = "BrookhavenPrimeOffroadStability"
-        vehicleModeGyro.MaxTorque = Vector3.new(8e7, 0, 8e7)
-        vehicleModeGyro.P = 18000
-        vehicleModeGyro.D = 2200
-        vehicleModeGyro.CFrame = root.CFrame
-        vehicleModeGyro.Parent = root
+        State.vehicleModeGyro = Instance.new("BodyGyro")
+        State.vehicleModeGyro.Name = "BrookhavenPrimeOffroadStability"
+        State.vehicleModeGyro.MaxTorque = Vector3.new(8e7, 0, 8e7)
+        State.vehicleModeGyro.P = 18000
+        State.vehicleModeGyro.D = 2200
+        State.vehicleModeGyro.CFrame = root.CFrame
+        State.vehicleModeGyro.Parent = root
     elseif modeIndex == 3 then
-        vehicleFlightSpeed = 160
-        if vehicleSpeedLabel then vehicleSpeedLabel.Text = "VELOCIDAD DE VUELO: " .. vehicleFlightSpeed end
+        State.vehicleFlightSpeed = 160
+        if State.vehicleSpeedLabel then State.vehicleSpeedLabel.Text = "VELOCIDAD DE VUELO: " .. State.vehicleFlightSpeed end
         if not startVehicleFlight() then
-            vehicleModeIndex = 0
+            State.vehicleModeIndex = 0
             restoreVehicleMode()
             return false
         end
     end
-    vehicleModeButton.Text = "MODO TRANSFORMER: " .. profile.label
-    vehicleModeButton.BackgroundColor3 = Color3.fromRGB(40, 135, 105)
+    State.vehicleModeButton.Text = "MODO TRANSFORMER: " .. profile.label
+    State.vehicleModeButton.BackgroundColor3 = Color3.fromRGB(40, 135, 105)
     notify("Perfil " .. profile.label .. " aplicado al vehículo")
     return true
 end
 
-vehicleModeButton = button("MODO TRANSFORMER: NORMAL", 600, Color3.fromRGB(90, 90, 100), function()
-    local nextMode = (vehicleModeIndex + 1) % 4
+State.vehicleModeButton = button("MODO TRANSFORMER: NORMAL", 600, Color3.fromRGB(90, 90, 100), function()
+    local nextMode = (State.vehicleModeIndex + 1) % 4
     setVehicleMode(nextMode)
 end)
 
 -- PHYSICAL RECOVERY: upright correction without PivotTo or teleporting.
-local rescueActive, rescueRemaining = false, 0
-local rescueRoot, rescueGyro
-local rescueButton
+State.rescueActive, State.rescueRemaining = false, 0
+State.rescueRoot, State.rescueGyro = nil, nil
+State.rescueButton = nil
 
 local function stopVehicleRescue(message)
-    rescueActive = false
-    rescueRemaining = 0
-    if rescueGyro then pcall(function() rescueGyro:Destroy() end) end
-    rescueGyro, rescueRoot = nil, nil
-    if rescueButton then
-        rescueButton.Text = "RESCATE FÍSICO DEL VEHÍCULO"
-        rescueButton.BackgroundColor3 = Color3.fromRGB(120, 85, 45)
+    State.rescueActive = false
+    State.rescueRemaining = 0
+    if State.rescueGyro then pcall(function() State.rescueGyro:Destroy() end) end
+    State.rescueGyro, State.rescueRoot = nil, nil
+    if State.rescueButton then
+        State.rescueButton.Text = "RESCATE FÍSICO DEL VEHÍCULO"
+        State.rescueButton.BackgroundColor3 = Color3.fromRGB(120, 85, 45)
     end
     if message then notify(message) end
 end
 
 local function startVehicleRescue()
-    if rescueActive then stopVehicleRescue("Rescate cancelado"); return end
+    if State.rescueActive then stopVehicleRescue("Rescate cancelado"); return end
     local seat = findMyVehicleSeat()
-    local vehicle = seat and seat:FindFirstAncestorOfClass("Model") or lastDrivenVehicle
-    if seat and vehicle then lastDrivenVehicle = vehicle end
+    local vehicle = seat and seat:FindFirstAncestorOfClass("Model") or State.lastDrivenVehicle
+    if seat and vehicle then State.lastDrivenVehicle = vehicle end
     if not vehicle or not vehicle.Parent then
         notify("Conduce el vehículo primero; el rescate conserva el último coche utilizado")
         return
@@ -1523,28 +1521,28 @@ local function startVehicleRescue()
     end
     if flatLook.Magnitude < 0.15 then flatLook = Vector3.new(0, 0, -1) end
     local ok, err = pcall(function()
-        rescueGyro = Instance.new("BodyGyro")
-        rescueGyro.Name = "BrookhavenPrimePhysicalRecovery"
-        rescueGyro.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
-        rescueGyro.P = 70000
-        rescueGyro.D = 4800
-        rescueGyro.CFrame = CFrame.lookAt(root.Position, root.Position + flatLook.Unit)
-        rescueGyro.Parent = root
+        State.rescueGyro = Instance.new("BodyGyro")
+        State.rescueGyro.Name = "BrookhavenPrimePhysicalRecovery"
+        State.rescueGyro.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
+        State.rescueGyro.P = 70000
+        State.rescueGyro.D = 4800
+        State.rescueGyro.CFrame = CFrame.lookAt(root.Position, root.Position + flatLook.Unit)
+        State.rescueGyro.Parent = root
     end)
     if not ok then
-        if rescueGyro then pcall(function() rescueGyro:Destroy() end) end
-        rescueGyro = nil
+        if State.rescueGyro then pcall(function() State.rescueGyro:Destroy() end) end
+        State.rescueGyro = nil
         notify("No se pudo iniciar el rescate: " .. tostring(err))
         return
     end
-    rescueRoot = root
-    rescueActive, rescueRemaining = true, 2.8
-    rescueButton.Text = "CANCELAR RESCATE"
-    rescueButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
+    State.rescueRoot = root
+    State.rescueActive, State.rescueRemaining = true, 2.8
+    State.rescueButton.Text = "CANCELAR RESCATE"
+    State.rescueButton.BackgroundColor3 = Color3.fromRGB(175, 65, 75)
     notify("Rescate físico activo: intentando enderezar el coche")
 end
 
-rescueButton = button("RESCATE FÍSICO DEL VEHÍCULO", 635, Color3.fromRGB(120, 85, 45), startVehicleRescue)
+State.rescueButton = button("RESCATE FÍSICO DEL VEHÍCULO", 635, Color3.fromRGB(120, 85, 45), startVehicleRescue)
 label("FÍSICA COMPARTIDA: requiere propiedad de red del vehículo", 670, 24, 10).TextColor3 = Color3.fromRGB(255, 210, 125)
 
 local function remoteMoveButton(text, x, y, key)
@@ -1558,15 +1556,15 @@ local function remoteMoveButton(text, x, y, key)
     b.TextSize = 11
     b.Parent = content
     Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
-    remoteControls[key] = false
+    State.remoteControls[key] = false
     conn(b.InputBegan, function(input)
-        if remoteDrive and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1) then
-            remoteControls[key] = true
+        if State.remoteDrive and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1) then
+            State.remoteControls[key] = true
         end
     end)
     conn(b.InputEnded, function(input)
         if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-            remoteControls[key] = false
+            State.remoteControls[key] = false
         end
     end)
 end
@@ -1578,31 +1576,31 @@ remoteMoveButton("GIRAR →", 10 + (main.AbsoluteSize.X / 2) - 15, 1460, "Right"
 
 -- UTILIDADES DEL PERSONAJE: checkpoint, recuperación de caídas y sprint.
 label("UTILIDADES DEL PERSONAJE", 1500, 22, 13).TextColor3 = Color3.fromRGB(120, 255, 170)
-local checkpointStatus = label("PUNTO PERSONAL: SIN GUARDAR", 1523, 19, 10)
-checkpointStatus.TextColor3 = Color3.fromRGB(255, 220, 130)
-local savedCheckpointCFrame
-local lastSafeCFrame
-local autoRecoveryEnabled = false
-local lastSafeCapture = 0
-local recoveryCooldown = 0
-local autoRecoveryButton
-local sprintEnabled = false
-local sprintHumanoid, sprintOriginalWalkSpeed
-local sprintButton
+State.checkpointStatus = label("PUNTO PERSONAL: SIN GUARDAR", 1523, 19, 10)
+State.checkpointStatus.TextColor3 = Color3.fromRGB(255, 220, 130)
+State.savedCheckpointCFrame = nil
+State.lastSafeCFrame = nil
+State.autoRecoveryEnabled = false
+State.lastSafeCapture = 0
+State.recoveryCooldown = 0
+State.autoRecoveryButton = nil
+State.sprintEnabled = false
+State.sprintHumanoid, State.sprintOriginalWalkSpeed = nil, nil
+State.sprintButton = nil
 
 local function restoreSprint()
-    if sprintHumanoid and sprintHumanoid.Parent and sprintOriginalWalkSpeed ~= nil then
-        pcall(function() sprintHumanoid.WalkSpeed = sprintOriginalWalkSpeed end)
+    if State.sprintHumanoid and State.sprintHumanoid.Parent and State.sprintOriginalWalkSpeed ~= nil then
+        pcall(function() State.sprintHumanoid.WalkSpeed = State.sprintOriginalWalkSpeed end)
     end
-    sprintHumanoid, sprintOriginalWalkSpeed = nil, nil
+    State.sprintHumanoid, State.sprintOriginalWalkSpeed = nil, nil
 end
 
 local function applySprintTo(hum)
     if not hum then return false end
-    if sprintHumanoid ~= hum then
+    if State.sprintHumanoid ~= hum then
         restoreSprint()
-        sprintHumanoid = hum
-        sprintOriginalWalkSpeed = hum.WalkSpeed
+        State.sprintHumanoid = hum
+        State.sprintOriginalWalkSpeed = hum.WalkSpeed
     end
     return pcall(function() hum.WalkSpeed = 26 end)
 end
@@ -1611,17 +1609,17 @@ local function setSprintEnabled(enabled)
     if enabled then
         local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
         if not hum then notify("Personaje no disponible"); return false end
-        sprintEnabled = true
+        State.sprintEnabled = true
         applySprintTo(hum)
     else
-        sprintEnabled = false
+        State.sprintEnabled = false
         restoreSprint()
     end
-    if sprintButton then
-        sprintButton.Text = "SPRINT TÁCTICO: " .. (sprintEnabled and "ON" or "OFF")
-        sprintButton.BackgroundColor3 = sprintEnabled and Color3.fromRGB(45, 145, 105) or Color3.fromRGB(65, 90, 115)
+    if State.sprintButton then
+        State.sprintButton.Text = "SPRINT TÁCTICO: " .. (State.sprintEnabled and "ON" or "OFF")
+        State.sprintButton.BackgroundColor3 = State.sprintEnabled and Color3.fromRGB(45, 145, 105) or Color3.fromRGB(65, 90, 115)
     end
-    notify(sprintEnabled and "Sprint local activado; el servidor puede limitar la velocidad" or "Velocidad original restaurada")
+    notify(State.sprintEnabled and "Sprint local activado; el servidor puede limitar la velocidad" or "Velocidad original restaurada")
     return true
 end
 
@@ -1631,18 +1629,18 @@ local function updateAutoRecovery()
     local root = character and character:FindFirstChild("HumanoidRootPart")
     if not character or not hum or not root or hum.Health <= 0 or hum.SeatPart then return end
     local now = os.clock()
-    if hum.FloorMaterial ~= Enum.Material.Air and now - lastSafeCapture >= 0.35 then
-        lastSafeCFrame = character:GetPivot()
-        lastSafeCapture = now
+    if hum.FloorMaterial ~= Enum.Material.Air and now - State.lastSafeCapture >= 0.35 then
+        State.lastSafeCFrame = character:GetPivot()
+        State.lastSafeCapture = now
         return
     end
-    if not lastSafeCFrame or now < recoveryCooldown then return end
+    if not State.lastSafeCFrame or now < State.recoveryCooldown then return end
     local destroyHeight = -500
     pcall(function() destroyHeight = Workspace.FallenPartsDestroyHeight end)
-    local threshold = math.max(lastSafeCFrame.Position.Y - 90, destroyHeight + 35)
+    local threshold = math.max(State.lastSafeCFrame.Position.Y - 90, destroyHeight + 35)
     if root.Position.Y < threshold then
-        recoveryCooldown = now + 2
-        local restoreCFrame = lastSafeCFrame + Vector3.new(0, 2.5, 0)
+        State.recoveryCooldown = now + 2
+        local restoreCFrame = State.lastSafeCFrame + Vector3.new(0, 2.5, 0)
         local ok = pcall(function()
             character:PivotTo(restoreCFrame)
             root.AssemblyLinearVelocity = Vector3.zero
@@ -1658,9 +1656,9 @@ local savePointButton = button("GUARDAR MI POSICIÓN", 1545, Color3.fromRGB(75, 
     local hum = character and character:FindFirstChildOfClass("Humanoid")
     if not character or not hum or hum.Health <= 0 then notify("Personaje no disponible"); return end
     if hum.SeatPart then notify("Bájate del asiento antes de guardar tu punto"); return end
-    savedCheckpointCFrame = character:GetPivot()
-    lastSafeCFrame = savedCheckpointCFrame
-    checkpointStatus.Text = "PUNTO PERSONAL: GUARDADO"
+    State.savedCheckpointCFrame = character:GetPivot()
+    State.lastSafeCFrame = State.savedCheckpointCFrame
+    State.checkpointStatus.Text = "PUNTO PERSONAL: GUARDADO"
     notify("Posición guardada. Puedes volver aquí cuando quieras")
 end)
 
@@ -1668,44 +1666,44 @@ local returnPointButton = button("VOLVER A MI POSICIÓN", 1580, Color3.fromRGB(6
     local character = LocalPlayer.Character
     local hum = character and character:FindFirstChildOfClass("Humanoid")
     local root = character and character:FindFirstChild("HumanoidRootPart")
-    if not savedCheckpointCFrame then notify("Primero guarda una posición"); return end
+    if not State.savedCheckpointCFrame then notify("Primero guarda una posición"); return end
     if not character or not hum or not root or hum.Health <= 0 then notify("Personaje no disponible"); return end
     if hum.SeatPart then notify("Bájate del asiento antes de volver a tu punto"); return end
     local ok = pcall(function()
-        character:PivotTo(savedCheckpointCFrame)
+        character:PivotTo(State.savedCheckpointCFrame)
         root.AssemblyLinearVelocity = Vector3.zero
         root.AssemblyAngularVelocity = Vector3.zero
         hum:ChangeState(Enum.HumanoidStateType.GettingUp)
     end)
     if ok then
-        lastSafeCFrame = savedCheckpointCFrame
+        State.lastSafeCFrame = State.savedCheckpointCFrame
         notify("Regresaste a tu posición guardada; la replicación depende del servidor")
     else
         notify("No se pudo recuperar esa posición")
     end
 end)
 
-autoRecoveryButton = button("ANTI-CAÍDA AUTOMÁTICA: OFF", 1615, Color3.fromRGB(65, 105, 85), function()
-    autoRecoveryEnabled = not autoRecoveryEnabled
-    if autoRecoveryEnabled then
+State.autoRecoveryButton = button("ANTI-CAÍDA AUTOMÁTICA: OFF", 1615, Color3.fromRGB(65, 105, 85), function()
+    State.autoRecoveryEnabled = not State.autoRecoveryEnabled
+    if State.autoRecoveryEnabled then
         local character = LocalPlayer.Character
         local hum = character and character:FindFirstChildOfClass("Humanoid")
         if not character or not hum or hum.Health <= 0 then
-            autoRecoveryEnabled = false
+            State.autoRecoveryEnabled = false
             notify("Personaje no disponible")
             return
         end
-        if not lastSafeCFrame and hum.FloorMaterial ~= Enum.Material.Air then
-            lastSafeCFrame = character:GetPivot()
+        if not State.lastSafeCFrame and hum.FloorMaterial ~= Enum.Material.Air then
+            State.lastSafeCFrame = character:GetPivot()
         end
     end
-    autoRecoveryButton.Text = "ANTI-CAÍDA AUTOMÁTICA: " .. (autoRecoveryEnabled and "ON" or "OFF")
-    autoRecoveryButton.BackgroundColor3 = autoRecoveryEnabled and Color3.fromRGB(45, 145, 105) or Color3.fromRGB(65, 105, 85)
-    notify(autoRecoveryEnabled and "Anti-caída activa; guardará superficies seguras" or "Anti-caída desactivada")
+    State.autoRecoveryButton.Text = "ANTI-CAÍDA AUTOMÁTICA: " .. (State.autoRecoveryEnabled and "ON" or "OFF")
+    State.autoRecoveryButton.BackgroundColor3 = State.autoRecoveryEnabled and Color3.fromRGB(45, 145, 105) or Color3.fromRGB(65, 105, 85)
+    notify(State.autoRecoveryEnabled and "Anti-caída activa; guardará superficies seguras" or "Anti-caída desactivada")
 end)
 
-sprintButton = button("SPRINT TÁCTICO: OFF", 1650, Color3.fromRGB(65, 90, 115), function()
-    setSprintEnabled(not sprintEnabled)
+State.sprintButton = button("SPRINT TÁCTICO: OFF", 1650, Color3.fromRGB(65, 90, 115), function()
+    setSprintEnabled(not State.sprintEnabled)
 end)
 
 -- CANOA CELESTIAL: mueve únicamente el vehículo ocupado por el jugador local.
@@ -1942,19 +1940,19 @@ main.Size = UDim2.new(0.72, 0, 0.84, 0)
 main.Position = UDim2.new(0.14, 0, 0.08, 0)
 
 -- Drag by the title bar; touch supported.
-local dragging, dragInput, dragStart, startPos
+State.dragging, State.dragInput, State.dragStart, State.startPos = nil, nil, nil, nil
 conn(title.InputBegan, function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        dragging, dragStart, startPos = true, input.Position, main.Position
+        State.dragging, State.dragStart, State.startPos = true, input.Position, main.Position
         input.Changed:Connect(function()
-            if input.UserInputState == Enum.UserInputState.End then dragging = false end
+            if input.UserInputState == Enum.UserInputState.End then State.dragging = false end
         end)
     end
 end)
 conn(UIS.InputChanged, function(input)
-    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-        local d = input.Position - dragStart
-        main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+    if State.dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local d = input.Position - State.dragStart
+        main.Position = UDim2.new(State.startPos.X.Scale, State.startPos.X.Offset + d.X, State.startPos.Y.Scale, State.startPos.Y.Offset + d.Y)
     end
 end)
 
@@ -1967,103 +1965,103 @@ conn(minimize.Activated, function()
     minimize.Text = State.minimized and "▢" or "—"
 end)
 
-local smooth, elapsed = 1/60, 0
+State.smooth, State.elapsed = 1/60, 0
 conn(RunService.RenderStepped, function(dt)
     if not State.alive or dt <= 0 then return end
     local rememberedSeat = findMyVehicleSeat()
     if rememberedSeat then
         local rememberedModel = rememberedSeat:FindFirstAncestorOfClass("Model")
-        if rememberedModel then lastDrivenVehicle = rememberedModel end
+        if rememberedModel then State.lastDrivenVehicle = rememberedModel end
     end
-    if jumpBoostEnabled then
+    if State.jumpBoostEnabled then
         local currentHum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-        if currentHum and currentHum ~= jumpBoostHumanoid then applyJumpBoostTo(currentHum) end
+        if currentHum and currentHum ~= State.jumpBoostHumanoid then applyJumpBoostTo(currentHum) end
     end
-    if sprintEnabled then
+    if State.sprintEnabled then
         local currentHum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-        if currentHum and currentHum ~= sprintHumanoid then applySprintTo(currentHum) end
+        if currentHum and currentHum ~= State.sprintHumanoid then applySprintTo(currentHum) end
     end
-    if autoRecoveryEnabled then updateAutoRecovery() end
-    if turboEnabled then
+    if State.autoRecoveryEnabled then updateAutoRecovery() end
+    if State.turboEnabled then
         local currentSeat = findMyVehicleSeat()
-        if currentSeat ~= turboSeat then
-            restoreTurboSeat(turboSeat)
-            turboSeat = currentSeat
-            if turboSeat then
-                applyTurbo(turboSeat)
+        if currentSeat ~= State.turboSeat then
+            restoreTurboSeat(State.turboSeat)
+            State.turboSeat = currentSeat
+            if State.turboSeat then
+                applyTurbo(State.turboSeat)
                 notify("Turbo aplicado al nuevo vehículo")
             else
-                turboEnabled = false
-                turboButton.Text = "SUPER VELOCIDAD: OFF"
-                turboButton.BackgroundColor3 = Color3.fromRGB(155, 95, 35)
+                State.turboEnabled = false
+                State.turboButton.Text = "SUPER VELOCIDAD: OFF"
+                State.turboButton.BackgroundColor3 = Color3.fromRGB(155, 95, 35)
                 notify("Turbo detenido: ya no estás conduciendo")
             end
         else
-            applyTurbo(turboSeat)
+            applyTurbo(State.turboSeat)
         end
     end
     if vehicleFlight then
         local seat = findMyVehicleSeat()
         local currentRoot = seat and (seat.AssemblyRootPart or seat)
-        if not seat or not currentRoot or currentRoot ~= vehicleFlightRoot
-            or not vehicleFlightModel or not vehicleFlightModel.Parent
-            or not vehicleFlightVelocity or not vehicleFlightGyro then
+        if not seat or not currentRoot or currentRoot ~= State.vehicleFlightRoot
+            or not State.vehicleFlightModel or not State.vehicleFlightModel.Parent
+            or not State.vehicleFlightVelocity or not State.vehicleFlightGyro then
             stopVehicleFlight("Vuelo detenido: el asiento o el conjunto del coche cambió")
         else
             -- La fuerza mantiene el coche suspendido incluso sin pulsar controles.
             local turnRate = math.rad(105) * math.min(dt, 0.05)
-            if vehicleFlightControls.Left then vehicleFlightYaw += turnRate end
-            if vehicleFlightControls.Right then vehicleFlightYaw -= turnRate end
+            if State.vehicleFlightControls.Left then State.vehicleFlightYaw += turnRate end
+            if State.vehicleFlightControls.Right then State.vehicleFlightYaw -= turnRate end
 
-            local forward = Vector3.new(-math.sin(vehicleFlightYaw), 0, -math.cos(vehicleFlightYaw))
+            local forward = Vector3.new(-math.sin(State.vehicleFlightYaw), 0, -math.cos(State.vehicleFlightYaw))
             local move = Vector3.zero
-            if vehicleFlightControls.Forward then move += forward end
-            if vehicleFlightControls.Back then move -= forward end
-            if vehicleFlightControls.Up then move += Vector3.new(0, 1, 0) end
-            if vehicleFlightControls.Down then move -= Vector3.new(0, 1, 0) end
+            if State.vehicleFlightControls.Forward then move += forward end
+            if State.vehicleFlightControls.Back then move -= forward end
+            if State.vehicleFlightControls.Up then move += Vector3.new(0, 1, 0) end
+            if State.vehicleFlightControls.Down then move -= Vector3.new(0, 1, 0) end
 
-            local targetVelocity = move.Magnitude > 0 and move.Unit * vehicleFlightSpeed or Vector3.zero
-            vehicleFlightVelocity.Velocity = targetVelocity
-            vehicleFlightGyro.CFrame = CFrame.new(vehicleFlightRoot.Position) * CFrame.Angles(0, vehicleFlightYaw, 0)
+            local targetVelocity = move.Magnitude > 0 and move.Unit * State.vehicleFlightSpeed or Vector3.zero
+            State.vehicleFlightVelocity.Velocity = targetVelocity
+            State.vehicleFlightGyro.CFrame = CFrame.new(State.vehicleFlightRoot.Position) * CFrame.Angles(0, State.vehicleFlightYaw, 0)
         end
     end
-    if flightEnabled then
-        if not flightRoot or not flightRoot.Parent or not flightHumanoid or flightHumanoid.Health <= 0
-            or LocalPlayer.Character ~= flightRoot.Parent then
+    if State.flightEnabled then
+        if not State.flightRoot or not State.flightRoot.Parent or not State.flightHumanoid or State.flightHumanoid.Health <= 0
+            or LocalPlayer.Character ~= State.flightRoot.Parent then
             stopFlight("Vuelo detenido: personaje no disponible")
         else
             local cam = Workspace.CurrentCamera
-            local basis = cam and cam.CFrame or flightRoot.CFrame
+            local basis = cam and cam.CFrame or State.flightRoot.CFrame
             local move = Vector3.zero
-            if flightControls.Forward then move += basis.LookVector end
-            if flightControls.Back then move -= basis.LookVector end
-            if flightControls.Right then move += basis.RightVector end
-            if flightControls.Left then move -= basis.RightVector end
-            if flightControls.Up then move += Vector3.new(0, 1, 0) end
-            if flightControls.Down then move -= Vector3.new(0, 1, 0) end
+            if State.flightControls.Forward then move += basis.LookVector end
+            if State.flightControls.Back then move -= basis.LookVector end
+            if State.flightControls.Right then move += basis.RightVector end
+            if State.flightControls.Left then move -= basis.RightVector end
+            if State.flightControls.Up then move += Vector3.new(0, 1, 0) end
+            if State.flightControls.Down then move -= Vector3.new(0, 1, 0) end
             local speed = 78
-            flightVelocity.Velocity = move.Magnitude > 0 and move.Unit * speed or Vector3.zero
+            State.flightVelocity.Velocity = move.Magnitude > 0 and move.Unit * speed or Vector3.zero
             if cam then
                 local look = basis.LookVector
-                flightGyro.CFrame = CFrame.lookAt(flightRoot.Position, flightRoot.Position + look)
+                State.flightGyro.CFrame = CFrame.lookAt(State.flightRoot.Position, State.flightRoot.Position + look)
             end
         end
     end
     if State.freeCamera then
         local cam = Workspace.CurrentCamera
         if cam then
-            local rotation = CFrame.fromOrientation(freeCameraPitch, freeCameraYaw, 0)
+            local rotation = CFrame.fromOrientation(State.freeCameraPitch, State.freeCameraYaw, 0)
             local move = Vector3.zero
-            if freeCameraButtons.Forward then move += Vector3.new(0, 0, -1) end
-            if freeCameraButtons.Back then move += Vector3.new(0, 0, 1) end
-            if freeCameraButtons.Left then move += Vector3.new(-1, 0, 0) end
-            if freeCameraButtons.Right then move += Vector3.new(1, 0, 0) end
-            if freeCameraButtons.Up then move += Vector3.new(0, 1, 0) end
-            if freeCameraButtons.Down then move += Vector3.new(0, -1, 0) end
+            if State.freeCameraButtons.Forward then move += Vector3.new(0, 0, -1) end
+            if State.freeCameraButtons.Back then move += Vector3.new(0, 0, 1) end
+            if State.freeCameraButtons.Left then move += Vector3.new(-1, 0, 0) end
+            if State.freeCameraButtons.Right then move += Vector3.new(1, 0, 0) end
+            if State.freeCameraButtons.Up then move += Vector3.new(0, 1, 0) end
+            if State.freeCameraButtons.Down then move += Vector3.new(0, -1, 0) end
             if move.Magnitude > 0 then
-                freeCameraPosition += rotation:VectorToWorldSpace(move.Unit) * (42 * math.min(dt, 0.05))
+                State.freeCameraPosition += rotation:VectorToWorldSpace(move.Unit) * (42 * math.min(dt, 0.05))
             end
-            cam.CFrame = CFrame.new(freeCameraPosition) * rotation
+            cam.CFrame = CFrame.new(State.freeCameraPosition) * rotation
         end
     end
     if State.drivingMode then
@@ -2134,67 +2132,67 @@ conn(RunService.RenderStepped, function(dt)
         end
     end
 
-    if remoteDrive then
+    if State.remoteDrive then
         local charRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-        if os.clock() >= remoteOwnershipNextCheck then
-            remoteOwnershipValid = remoteRoot and hasLocalNetworkOwnership(remoteRoot, false, true) or false
-            remoteOwnershipNextCheck = os.clock() + 0.35
+        if os.clock() >= State.remoteOwnershipNextCheck then
+            State.remoteOwnershipValid = State.remoteRoot and hasLocalNetworkOwnership(State.remoteRoot, false, true) or false
+            State.remoteOwnershipNextCheck = os.clock() + 0.35
         end
-        local currentOwnerOk = remoteOwnershipValid
-        if not remoteRoot or not remoteRoot.Parent or not remoteModel or not remoteModel.Parent then
+        local currentOwnerOk = State.remoteOwnershipValid
+        if not State.remoteRoot or not State.remoteRoot.Parent or not State.remoteModel or not State.remoteModel.Parent then
             stopRemoteDrive("Control remoto detenido: vehículo perdido")
-        elseif not charRoot or (charRoot.Position - remoteRoot.Position).Magnitude > 75 then
+        elseif not charRoot or (charRoot.Position - State.remoteRoot.Position).Magnitude > 75 then
             stopRemoteDrive("Control remoto detenido: te alejaste demasiado del vehículo")
         elseif not currentOwnerOk then
             stopRemoteDrive("Propiedad de red perdida; se retiraron las fuerzas remotas")
         else
             local turnRate = math.rad(105) * math.min(dt, 0.05)
-            if remoteControls.Left then remoteYaw += turnRate end
-            if remoteControls.Right then remoteYaw -= turnRate end
-            local forward = Vector3.new(-math.sin(remoteYaw), 0, -math.cos(remoteYaw))
+            if State.remoteControls.Left then State.remoteYaw += turnRate end
+            if State.remoteControls.Right then State.remoteYaw -= turnRate end
+            local forward = Vector3.new(-math.sin(State.remoteYaw), 0, -math.cos(State.remoteYaw))
             local move = Vector3.zero
-            if remoteControls.Forward then move += forward end
-            if remoteControls.Back then move -= forward end
-            local horizontal = move.Magnitude > 0 and move.Unit * remoteSpeed or Vector3.zero
-            if remoteVelocity then remoteVelocity.Velocity = Vector3.new(horizontal.X, 0, horizontal.Z) end
-            if remoteGyro then remoteGyro.CFrame = CFrame.new(remoteRoot.Position) * CFrame.Angles(0, remoteYaw, 0) end
+            if State.remoteControls.Forward then move += forward end
+            if State.remoteControls.Back then move -= forward end
+            local horizontal = move.Magnitude > 0 and move.Unit * State.remoteSpeed or Vector3.zero
+            if State.remoteVelocity then State.remoteVelocity.Velocity = Vector3.new(horizontal.X, 0, horizontal.Z) end
+            if State.remoteGyro then State.remoteGyro.CFrame = CFrame.new(State.remoteRoot.Position) * CFrame.Angles(0, State.remoteYaw, 0) end
         end
     end
 
-    if vehicleModeIndex > 0 then
+    if State.vehicleModeIndex > 0 then
         local modeSeat = findMyVehicleSeat()
-        if not modeSeat or modeSeat ~= vehicleModeSeat then
+        if not modeSeat or modeSeat ~= State.vehicleModeSeat then
             if vehicleFlight then stopVehicleFlight("Perfil detenido: cambiaste de vehículo") end
             restoreVehicleMode()
-            vehicleModeIndex = 0
-            if vehicleModeButton then
-                vehicleModeButton.Text = "MODO TRANSFORMER: NORMAL"
-                vehicleModeButton.BackgroundColor3 = Color3.fromRGB(90, 90, 100)
+            State.vehicleModeIndex = 0
+            if State.vehicleModeButton then
+                State.vehicleModeButton.Text = "MODO TRANSFORMER: NORMAL"
+                State.vehicleModeButton.BackgroundColor3 = Color3.fromRGB(90, 90, 100)
             end
-        elseif vehicleModeIndex == 2 and vehicleModeGyro and vehicleModeRoot and vehicleModeRoot.Parent then
-            local look = vehicleModeRoot.CFrame.LookVector
+        elseif State.vehicleModeIndex == 2 and State.vehicleModeGyro and State.vehicleModeRoot and State.vehicleModeRoot.Parent then
+            local look = State.vehicleModeRoot.CFrame.LookVector
             local flat = Vector3.new(look.X, 0, look.Z)
             if flat.Magnitude > 0.15 then
-                vehicleModeGyro.CFrame = CFrame.lookAt(vehicleModeRoot.Position, vehicleModeRoot.Position + flat.Unit)
+                State.vehicleModeGyro.CFrame = CFrame.lookAt(State.vehicleModeRoot.Position, State.vehicleModeRoot.Position + flat.Unit)
             end
         end
     end
 
-    if rescueActive then
-        if not rescueRoot or not rescueRoot.Parent or not rescueGyro then
+    if State.rescueActive then
+        if not State.rescueRoot or not State.rescueRoot.Parent or not State.rescueGyro then
             stopVehicleRescue("Rescate detenido: vehículo no disponible")
         else
-            local look = rescueRoot.CFrame.LookVector
+            local look = State.rescueRoot.CFrame.LookVector
             local flat = Vector3.new(look.X, 0, look.Z)
             if flat.Magnitude < 0.15 then
-                local right = rescueRoot.CFrame.RightVector
+                local right = State.rescueRoot.CFrame.RightVector
                 flat = Vector3.new(right.X, 0, right.Z)
             end
             if flat.Magnitude < 0.15 then flat = Vector3.new(0, 0, -1) end
-            rescueGyro.CFrame = CFrame.lookAt(rescueRoot.Position, rescueRoot.Position + flat.Unit)
-            pcall(function() rescueRoot.AssemblyAngularVelocity = rescueRoot.AssemblyAngularVelocity * 0.88 end)
-            rescueRemaining -= math.min(dt, 0.05)
-            if rescueRemaining <= 0 then
+            State.rescueGyro.CFrame = CFrame.lookAt(State.rescueRoot.Position, State.rescueRoot.Position + flat.Unit)
+            pcall(function() State.rescueRoot.AssemblyAngularVelocity = State.rescueRoot.AssemblyAngularVelocity * 0.88 end)
+            State.rescueRemaining -= math.min(dt, 0.05)
+            if State.rescueRemaining <= 0 then
                 stopVehicleRescue("Rescate físico completado; revisa si el coche quedó estable")
             end
         end
@@ -2250,10 +2248,10 @@ conn(RunService.RenderStepped, function(dt)
         end
     end
 
-    smooth += (dt - smooth) * 0.15
-    elapsed += dt
-    if elapsed >= 0.3 then
-        fps.Text = "FPS: " .. math.floor(1 / smooth + 0.5) .. "  |  Frame: " .. math.floor(smooth * 1000 + 0.5) .. " ms"
+    State.smooth += (dt - State.smooth) * 0.15
+    State.elapsed += dt
+    if State.elapsed >= 0.3 then
+        fps.Text = "FPS: " .. math.floor(1 / State.smooth + 0.5) .. "  |  Frame: " .. math.floor(State.smooth * 1000 + 0.5) .. " ms"
         local pingText = "--"
         pcall(function()
             local item = game:GetService("Stats").Network.ServerStatsItem["Data Ping"]
@@ -2262,7 +2260,7 @@ conn(RunService.RenderStepped, function(dt)
         local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
         local stateText = hum and (math.floor(hum.Health) .. " HP / " .. hum:GetState().Name) or "Sin personaje"
         networkStatus.Text = "PING: " .. pingText .. " ms  |  " .. stateText
-        elapsed = 0
+        State.elapsed = 0
     end
 end)
 
@@ -2273,23 +2271,23 @@ local function cleanup()
     canoeSequence.token += 1
     State.following = false
     if State.freeCamera then stopFreeCamera() end
-    if jumpBoostEnabled then setJumpBoostEnabled(false) end
-    if sprintEnabled then setSprintEnabled(false) end
-    autoRecoveryEnabled = false
-    if flightEnabled then stopFlight() end
+    if State.jumpBoostEnabled then setJumpBoostEnabled(false) end
+    if State.sprintEnabled then setSprintEnabled(false) end
+    State.autoRecoveryEnabled = false
+    if State.flightEnabled then stopFlight() end
     if vehicleFlight then stopVehicleFlight() end
-    if remoteDrive then stopRemoteDrive() end
-    if rescueActive then stopVehicleRescue() end
-    if vehicleModeIndex > 0 then
+    if State.remoteDrive then stopRemoteDrive() end
+    if State.rescueActive then stopVehicleRescue() end
+    if State.vehicleModeIndex > 0 then
         if vehicleFlight then stopVehicleFlight() end
         restoreVehicleMode()
-        vehicleModeIndex = 0
+        State.vehicleModeIndex = 0
     end
     State.spinningVehicle = nil
     State.spinRemaining = 0
-    turboEnabled = false
-    restoreTurboSeat(turboSeat)
-    turboSeat = nil
+    State.turboEnabled = false
+    restoreTurboSeat(State.turboSeat)
+    State.turboSeat = nil
     stopDriving()
     local cam = Workspace.CurrentCamera
     local myHum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
@@ -2298,7 +2296,7 @@ local function cleanup()
     for _, c in ipairs(playerButtonConnections) do pcall(function() c:Disconnect() end) end
     table.clear(playerButtonConnections)
     clearHighlight()
-    for _, restore in ipairs(optimizerRestorers) do pcall(restore) end
+    for _, restore in ipairs(State.optimizerRestorers) do pcall(restore) end
     for obj, props in pairs(saved) do
         if obj and obj.Parent then
             for prop, value in pairs(props) do pcall(function() obj[prop] = value end) end
