@@ -2306,4 +2306,4 @@ local function cleanup()
 end
 button("CERRAR / RESTAURAR", 0, Color3.fromRGB(130, 45, 55), cleanup).Visible = false
 _G.BROOKHAVEN_HUB_STOP = cleanup
-print("[BROOKHAVEN PRIME KAL-EL] v8.9.5 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
+print("[BROOKHAVEN PRIME KAL-EL] v8.9.6 cargado. STOP: _G.BROOKHAVEN_HUB_STOP()")
